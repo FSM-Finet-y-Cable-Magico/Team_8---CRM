@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { PackageSearch, RefreshCw, Search } from 'lucide-react';
-import { api, type G1EquipmentResponse, type G1EquipmentType, type G1Unit } from '../../api';
-import { formatDateOnly, formatWorkOrderValue } from '../../lib';
+import { api, type G1EquipmentResponse, type G1EquipmentType, type G1Stock, type G1Unit } from '../../api';
+import { formatDateOnly, formatDateTime, formatWorkOrderValue } from '../../lib';
 import { TablePagination } from '../../shared/components';
 import './inventory-consultation.css';
 
@@ -19,10 +19,55 @@ type UnitState = {
   item: G1Unit | null;
   message: ConsultationMessage | null;
 };
+type StockState = Omit<CatalogState, 'items'> & { items: G1Stock[]; consultedAt?: string };
+
+export function stockForType(item: G1EquipmentType, rows: G1Stock[]) {
+  const row = rows.find(value => value.id_tipo_equipo === item.id_tipo_equipo && value.id_empresa === item.id_empresa);
+  if (!row || (typeof item.requiere_serie_individual === 'boolean' && typeof row.requiere_serie_individual === 'boolean'
+    && item.requiere_serie_individual !== row.requiere_serie_individual)) return null;
+  if ((item.requiere_serie_individual ?? row.requiere_serie_individual) === true
+    && [row.disponible, row.reservado, row.total].some(value => value != null && !Number.isSafeInteger(value))) return null;
+  return row;
+}
+
+/** Only serialized physical units can be added together. Never sum metres,
+ * litres or other consumables with equipment; missing rows are not zeros. */
+export function inventoryStockSummary(items: G1EquipmentType[], rows: G1Stock[]) {
+  let available = 0, reserved = 0, availableKnown = true, reservedKnown = true;
+  for (const item of items) {
+    const row = stockForType(item, rows);
+    const reported = rows.find(value => value.id_tipo_equipo === item.id_tipo_equipo && value.id_empresa === item.id_empresa);
+    if (reported && !row) { availableKnown = false; reservedKnown = false; continue; }
+    const serialized = item.requiere_serie_individual ?? row?.requiere_serie_individual;
+    if (serialized === false) continue;
+    if (serialized !== true) { availableKnown = false; reservedKnown = false; continue; }
+    if (typeof row?.disponible === 'number' && Number.isSafeInteger(row.disponible) && row.disponible >= 0) available += row.disponible;
+    else availableKnown = false;
+    if (typeof row?.reservado === 'number' && Number.isSafeInteger(row.reservado) && row.reservado >= 0) reserved += row.reservado;
+    else reservedKnown = false;
+  }
+  return { available: availableKnown ? available : null, reserved: reservedKnown ? reserved : null };
+}
+
+function validStock(rows: unknown, companyId: number): rows is G1Stock[] {
+  if (!Array.isArray(rows)) return false;
+  const ids = new Set<number>();
+  return rows.every(row => {
+    if (!row || row.id_empresa !== companyId || !Number.isSafeInteger(row.id_tipo_equipo) || row.id_tipo_equipo <= 0 || ids.has(row.id_tipo_equipo)) return false;
+    ids.add(row.id_tipo_equipo);
+    if (![true, false, null, undefined].includes(row.requiere_serie_individual)) return false;
+    if (!['disponible', 'reservado', 'total'].every(key => row[key] == null || (typeof row[key] === 'number' && Number.isFinite(row[key]) && row[key] >= 0
+      && (row.requiere_serie_individual !== true || Number.isSafeInteger(row[key]))))) return false;
+    return row.disponible == null || row.reservado == null || row.total == null || Math.abs(row.disponible + row.reservado - row.total) < 1e-8;
+  });
+}
 
 function consultationError(error: unknown, serialSearch = false): ConsultationMessage {
   if (isAxiosError(error)) {
     const code = error.response?.data?.upstreamCode ?? error.response?.data?.code;
+    if (code === 'G1_COMPANY_MISMATCH') {
+      return { title: 'Consulta no disponible', description: 'No pudimos verificar los equipos de la empresa seleccionada. Intenta nuevamente o contacta al administrador.' };
+    }
     if (code === 'INTEGRACION_G1_NO_CONFIGURADA' || code === 'G1_INVALID_URL' || code === 'G1_INVALID_API_KEY_FORMAT') {
       return {
         title: 'Inventario no disponible',
@@ -105,6 +150,7 @@ function UnitRecord({ unit }: { unit: G1Unit }) {
 
 export function InventoryPanel({ companyId, companyName }: { companyId: number; companyName: string }) {
   const [catalog, setCatalog] = useState<CatalogState>({ companyId, phase: 'loading', items: [], message: null });
+  const [stock, setStock] = useState<StockState>({ companyId, phase: 'loading', items: [], message: null });
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
@@ -121,12 +167,31 @@ export function InventoryPanel({ companyId, companyName }: { companyId: number; 
       signal: controller.signal,
     }).then(({ data }) => {
       if (controller.signal.aborted) return;
-      if (!Array.isArray(data.data)) throw new Error('INVALID_CATALOG');
+      if (!Array.isArray(data.data) || !data.data.every(item => item && item.id_empresa === companyId
+        && Number.isSafeInteger(item.id_tipo_equipo) && item.id_tipo_equipo > 0 && typeof item.nombre === 'string' && item.nombre.trim())
+        || new Set(data.data.map(item => item.id_tipo_equipo)).size !== data.data.length) throw new Error('INVALID_CATALOG');
       setCatalog({ companyId, phase: 'ready', items: data.data, message: null });
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return;
       setCatalog({ companyId, phase: 'error', items: [], message: consultationError(error) });
     });
+    return () => controller.abort();
+  }, [companyId, reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setStock({ companyId, phase: 'loading', items: [], message: null });
+    api.get<G1EquipmentResponse<G1Stock[]>>('/integrations/g1/stock', { params: { idEmpresa: companyId }, signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        if (!validStock(data.data, companyId)) throw new Error('INVALID_STOCK');
+        setStock({ companyId, phase: 'ready', items: data.data, message: null, consultedAt: data.consultadoEn });
+      }).catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = consultationError(error);
+        setStock({ companyId, phase: 'error', items: [], message: { ...message,
+          title: message.title === 'No pudimos cargar el catálogo' ? 'No pudimos consultar las existencias' : message.title } });
+      });
     return () => controller.abort();
   }, [companyId, reload]);
 
@@ -153,6 +218,15 @@ export function InventoryPanel({ companyId, companyName }: { companyId: number; 
   const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const rows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   const currentUnit = unit.companyId === companyId ? unit : null;
+  const stockCurrent = stock.companyId === companyId;
+  const stockReady = stockCurrent && stock.phase === 'ready';
+  const stockLoading = !stockCurrent || stock.phase === 'loading';
+  const stockRows = stockReady ? stock.items : [];
+  const summary = inventoryStockSummary(filtered, stockRows);
+  const stockNumber = (value: number | null | undefined, unitLabel?: string | null) => typeof value === 'number'
+    ? `${value.toLocaleString('es-CL', { maximumFractionDigits: 2 })}${unitLabel ? ` ${unitLabel}` : ''}` : NOT_REPORTED;
+  const summaryLabel = (value: number | null) => loading || stockLoading ? 'Consultando…'
+    : !ready || !stockReady ? 'Consulta no disponible' : stockNumber(value);
 
   async function searchUnit(event: FormEvent) {
     event.preventDefault();
@@ -182,6 +256,7 @@ export function InventoryPanel({ companyId, companyName }: { companyId: number; 
     <section className="inventory-consultation" aria-label="Consulta de inventario">
       <header className="inventory-consultation-heading">
         <h1>Inventario</h1>
+        <button type="button" className="inventory-refresh" onClick={() => setReload(value => value + 1)} disabled={loading || stockLoading}><RefreshCw size={16} aria-hidden="true" />Actualizar inventario</button>
       </header>
 
       <div className="inventory-catalog-toolbar">
@@ -191,19 +266,35 @@ export function InventoryPanel({ companyId, companyName }: { companyId: number; 
         </select>
       </div>
 
+      <div className="inventory-stock-summary" aria-label="Resumen de existencias">
+        <div><span>Tipos de equipo</span><strong>{loading ? 'Consultando…' : ready ? filtered.length : 'Consulta no disponible'}</strong></div>
+        <div><span>Unidades disponibles</span><strong>{summaryLabel(summary.available)}</strong><small>Equipos con serie en bodega</small></div>
+        <div><span>Unidades asignadas a técnicos</span><strong>{summaryLabel(summary.reserved)}</strong><small>Equipos con serie fuera de disponibilidad</small></div>
+      </div>
+      {stockCurrent && stock.phase === 'error' && stock.message && <div className="inventory-stock-notice" role="status"><strong>{stock.message.title}</strong><p>{stock.message.description}</p><button type="button" className="inventory-text-button" onClick={() => setReload(value => value + 1)}>Volver a consultar existencias</button></div>}
+      {stockReady && ready && <p className="inventory-stock-help">Disponibilidad informada por Inventario para {companyName}{query || category ? ', según los filtros aplicados' : ''}. Los consumibles se muestran por su unidad de medida.{stock.consultedAt && !Number.isNaN(Date.parse(stock.consultedAt)) ? ` Consultado: ${formatDateTime(stock.consultedAt)}` : ''}</p>}
+
       <div className="inventory-consultation-grid">
         <section className="inventory-catalog" aria-label="Tipos de equipo" aria-busy={loading}>
           <div className="inventory-catalog-table-shell">
             <table className="inventory-catalog-table">
               <caption className="inventory-sr-only">Tipos de equipo de {companyName}</caption>
-              <thead><tr><th>Tipo de equipo</th><th>Categoría</th><th>Marca / modelo</th><th>Identificación</th><th>Garantía estándar</th></tr></thead>
-              <tbody>{ready && rows.map(item => <tr key={item.id_tipo_equipo}>
+              <thead><tr><th>Tipo de equipo</th><th>Categoría</th><th>Marca / modelo</th><th>Identificación</th><th>Garantía estándar</th><th>Disponibles</th><th>Asignados / reservados</th></tr></thead>
+              <tbody>{ready && rows.map(item => {
+                const quantities = stockForType(item, stockRows);
+                const serialized = item.requiere_serie_individual ?? quantities?.requiere_serie_individual;
+                const amount = (value: number | null | undefined) => stockLoading ? 'Consultando…' : !stockReady ? 'Consulta fallida'
+                  : stockNumber(value, serialized === true ? 'unid.' : quantities?.unidad_medida ?? item.unidad_medida);
+                return <tr key={item.id_tipo_equipo}>
                 <td data-label="Tipo de equipo"><strong>{item.nombre}</strong>{item.unidad_medida && <small>{item.unidad_medida}</small>}</td>
                 <td data-label="Categoría">{item.categoria ? categoryLabel(item.categoria) : NOT_REPORTED}</td>
                 <td data-label="Marca / modelo">{[item.marca, item.modelo].filter(Boolean).join(' · ') || NOT_REPORTED}</td>
                 <td data-label="Identificación">{item.requiere_serie_individual === true ? 'Por serie' : item.requiere_serie_individual === false ? 'Por cantidad' : NOT_REPORTED}</td>
                 <td data-label="Garantía estándar">{item.garantia_dias != null ? item.garantia_dias > 0 ? `${item.garantia_dias} días` : 'Sin garantía' : NOT_REPORTED}</td>
-              </tr>)}</tbody>
+                <td data-label="Disponibles" className="inventory-stock-amount">{amount(quantities?.disponible)}</td>
+                <td data-label="Asignados / reservados">{amount(quantities?.reservado)}</td>
+              </tr>;
+              })}</tbody>
             </table>
             {loading && <div className="inventory-state" role="status"><RefreshCw size={26} className="inventory-spinning" aria-hidden="true" /><strong>Cargando catálogo</strong><p>Consultando los equipos de la empresa.</p></div>}
             {catalogCurrent && catalog.phase === 'error' && catalog.message && <div className="inventory-state" role="status"><PackageSearch size={32} aria-hidden="true" /><strong>{catalog.message.title}</strong><p>{catalog.message.description}</p><button type="button" className="inventory-text-button" onClick={() => setReload(value => value + 1)}>Volver a consultar</button></div>}

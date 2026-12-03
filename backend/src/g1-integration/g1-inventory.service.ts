@@ -8,7 +8,7 @@ import {
   G1IntegrationError,
   G1InventoryClient,
 } from './g1-integration.types';
-import { projectEquipmentType, projectUnit } from './g1-projection';
+import { projectEquipmentType, projectStock, projectUnit } from './g1-projection';
 
 @Injectable()
 export class G1InventoryService {
@@ -17,6 +17,20 @@ export class G1InventoryService {
     private readonly audit: AuditService,
     @Inject(G1_INVENTORY_CLIENT) private readonly client: G1InventoryClient,
   ) {}
+
+  async stock(currentUser: AuthUser, query: { idEmpresa?: number; idTipoEquipo?: number; categoria?: string }) {
+    const idEmpresa = this.companyId(currentUser, query.idEmpresa);
+    try {
+      const result = await this.client.getStock({ idEmpresa, idTipoEquipo: query.idTipoEquipo, categoria: query.categoria?.trim() || undefined });
+      const data = result.data.map(row => projectStock(row, idEmpresa));
+      if (new Set(data.map(row => row.id_tipo_equipo)).size !== data.length) {
+        throw new G1IntegrationError('G1_INVALID_STOCK', 502, true, 'Inventario devolvió existencias inconsistentes.');
+      }
+      await this.audit.record({ idUsuario: currentUser.idUsuario, accion: 'CONSULTAR_STOCK_G1', entidadAfectada: 'integracion_g1',
+        valorNuevo: { idEmpresa, statusHttp: result.status, duracionMs: result.durationMs, cantidadTipos: data.length } });
+      return { fuente: 'G1', consultadoEn: new Date().toISOString(), data };
+    } catch (error) { throw this.httpError(error); }
+  }
 
   async equipmentTypes(
     currentUser: AuthUser,
@@ -38,7 +52,7 @@ export class G1InventoryService {
       });
       // Explicit projection: extra G1 fields never reach the browser.
       const data = result.data.map(row => projectEquipmentType(row, idEmpresa)).filter(row => row !== null);
-      return { fuente: 'G1', estadoContrato: 'G1_REAL_SMOKE_PASS', data };
+      return { fuente: 'G1', consultadoEn: new Date().toISOString(), data };
     } catch (error) {
       throw this.httpError(error);
     }
@@ -61,7 +75,7 @@ export class G1InventoryService {
       });
       return {
         fuente: 'G1',
-        estadoContrato: 'G1_REAL_SMOKE_PASS',
+        consultadoEn: new Date().toISOString(),
         data: projectUnit(result.data, idEmpresa),
       };
     } catch (error) {
@@ -89,7 +103,7 @@ export class G1InventoryService {
       });
       return {
         fuente: 'G1',
-        estadoContrato: 'G1_REAL_SMOKE_PASS',
+        consultadoEn: new Date().toISOString(),
         data: result.data.map((unit) => projectUnit(unit, idEmpresa)),
       };
     } catch (error) {

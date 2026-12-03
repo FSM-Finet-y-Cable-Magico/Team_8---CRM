@@ -19,6 +19,16 @@
 .inventory-consultation h1, .inventory-consultation h2, .inventory-consultation p { margin: 0; }
 .inventory-consultation h1 { font-size: clamp(1.45rem, 2vw, 1.9rem); letter-spacing: -.035em; }
 .inventory-consultation h2 { color: var(--inventory-text); font-size: 1rem; }
+.inventory-consultation-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.inventory-consultation .inventory-refresh { background: var(--inventory-button); color: white; padding: 10px 14px; }
+.inventory-stock-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.inventory-stock-summary > div { display: grid; align-content: start; gap: 8px; border: 1px solid var(--inventory-line); background: var(--inventory-surface); border-radius: 10px; padding: 16px; min-width: 0; }
+.inventory-stock-summary span, .inventory-stock-summary small, .inventory-stock-help { color: var(--inventory-muted); font-size: .77rem; line-height: 1.5; }
+.inventory-stock-summary strong { font-size: clamp(1.05rem, 2vw, 1.6rem); overflow-wrap: anywhere; }
+.inventory-stock-notice { display: grid; justify-items: start; gap: 8px; padding: 16px; border: 1px solid var(--inventory-line); border-radius: 10px; }
+.inventory-stock-notice p { font-size: .8rem; color: var(--inventory-muted); }
+.inventory-stock-amount { color: var(--inventory-primary); font-weight: 650; }
+@container inventoryWorkspace (max-width: 630px) { .inventory-stock-summary { grid-template-columns: 1fr; } }
 .inventory-consultation button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: .8rem; }
 .inventory-consultation button:hover { box-shadow: none; transform: none; }
 .inventory-consultation button:disabled { cursor: not-allowed; opacity: .55; }
@@ -38,12 +48,14 @@
 .inventory-catalog-table-shell { border: 1px solid var(--inventory-line); border-radius: 10px; overflow: hidden; background: var(--inventory-surface); container-type: inline-size; container-name: inventoryCatalog; }
 .inventory-catalog-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .inventory-catalog-table th, .inventory-catalog-table td { padding: 16px 10px; text-align: center; overflow-wrap: anywhere; font-size: .77rem; border-bottom: 1px solid var(--inventory-line); }
-.inventory-catalog-table th { padding: 13px 10px; background: var(--inventory-subtle); color: var(--inventory-muted); font-size: .65rem; font-weight: 650; letter-spacing: .025em; }
-.inventory-catalog-table th:first-child { width: 26%; }
-.inventory-catalog-table th:nth-child(2) { width: 17%; }
-.inventory-catalog-table th:nth-child(3) { width: 25%; }
-.inventory-catalog-table th:nth-child(4) { width: 17%; }
-.inventory-catalog-table th:last-child { width: 15%; }
+.inventory-catalog-table th { padding: 13px 10px; background: var(--inventory-subtle); color: var(--inventory-muted); font-size: .65rem; font-weight: 650; letter-spacing: .025em; overflow-wrap: normal; }
+.inventory-catalog-table th:first-child { width: 20%; }
+.inventory-catalog-table th:nth-child(2) { width: 13%; }
+.inventory-catalog-table th:nth-child(3) { width: 17%; }
+.inventory-catalog-table th:nth-child(4) { width: 13%; }
+.inventory-catalog-table th:nth-child(5) { width: 13%; }
+.inventory-catalog-table th:nth-child(6) { width: 11%; }
+.inventory-catalog-table th:last-child { width: 13%; }
 .inventory-catalog-table tr:last-child td { border-bottom: 0; }
 .inventory-catalog-table td strong { font-weight: 600; }
 .inventory-catalog-table td small { display: block; margin-top: 5px; color: var(--inventory-muted); font-size: .68rem; }
@@ -101,7 +113,7 @@
   .inventory-unit-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .inventory-unit-heading { align-items: start; flex-direction: column; }
 }
-@container inventoryCatalog (max-width: 600px) {
+@container inventoryCatalog (max-width: 760px) {
   .inventory-catalog-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .inventory-catalog-table, .inventory-catalog-table tbody, .inventory-catalog-table tr { display: block; }
   .inventory-catalog-table tbody tr { padding: 13px 16px; border-bottom: 1px solid var(--inventory-line); }

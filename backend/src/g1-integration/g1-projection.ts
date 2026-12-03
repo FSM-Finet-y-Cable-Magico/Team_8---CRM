@@ -1,4 +1,4 @@
-import { isOfficialG1PhysicalState } from './g1-integration.types';
+import { G1IntegrationError, isOfficialG1PhysicalState } from './g1-integration.types';
 
 /**
  * Explicit output contracts of G8 for G1 inventory data. Only fields approved by the G1 contract and used by the
@@ -26,6 +26,29 @@ export type G1EquipmentTypeOut = {
   id_tipo_equipo: number; id_empresa: number; nombre: string; categoria: string | null; marca: string | null; modelo: string | null;
   descripcion_tecnica: string | null; unidad_medida: string | null; garantia_dias: number | null; requiere_serie_individual: boolean | null; activo: boolean | null;
 };
+
+/** Exact stock contract from G1 565f91d3; unknown/missing values stay null.
+ * An invalid amount is not an empty warehouse. No G8 database fallback. */
+export function projectStock(raw: unknown, idEmpresa: number) {
+  const row = object(raw);
+  const idTipo = id(row?.id_tipo_equipo);
+  const invalid = () => new G1IntegrationError('G1_INVALID_STOCK', 502, true, 'Inventario devolvió existencias inconsistentes.');
+  if (!row || !idTipo || row.id_empresa !== idEmpresa) throw invalid();
+  const serialized = flag(row.requiere_serie_individual);
+  const quantity = (value: unknown) => {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0
+      || (serialized === true && !Number.isSafeInteger(value)) || Math.abs(Math.round(value * 100) / 100 - value) > 1e-8) throw invalid();
+    return value;
+  };
+  const disponible = quantity(row.disponible), reservado = quantity(row.reservado), total = quantity(row.total);
+  if (disponible !== null && reservado !== null && total !== null && Math.abs(disponible + reservado - total) > 1e-8) throw invalid();
+  return {
+    id_tipo_equipo: idTipo, id_empresa: idEmpresa, nombre: text(row.nombre), categoria: text(row.categoria, 60),
+    unidad_medida: text(row.unidad_medida, 40), requiere_serie_individual: serialized,
+    disponible, reservado, total,
+  };
+}
 
 export function projectEquipmentType(raw: unknown, idEmpresa: number): G1EquipmentTypeOut | null {
   const row = object(raw);
