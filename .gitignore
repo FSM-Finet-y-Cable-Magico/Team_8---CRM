@@ -9,6 +9,7 @@ build/
 /coverage/
 /backend/coverage/
 /frontend/coverage/
+/tmp/sc87-*
 *.log
 uploads/
 .DS_Store
