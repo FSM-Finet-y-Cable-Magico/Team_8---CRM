@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, apiErrorMessage, type AuditLog } from '../../api';
 import { formatDateTime } from '../../lib/dates';
+import { TablePagination } from '../../shared/components/TablePagination';
 
 const actionLabels = new Map([
   ['LOGIN_EXITOSO', 'Inicio de sesión correcto'],
@@ -95,18 +96,17 @@ function formatChangeValue(value: unknown): string | undefined {
 function AuditChanges({ previous, current }: { previous: unknown; current: unknown }) {
   const before = asSnapshot(previous);
   const after = asSnapshot(current);
-  const fields = changeFields.map(([key, label]) => ({
+  const fields = changeFields.map(([key]) => ({
     key,
-    label,
     previous: formatChangeValue(before[key]),
     current: formatChangeValue(after[key]),
-  })).filter(field => field.previous !== field.current);
+  })).filter(field => field.previous !== field.current && (field.previous !== undefined || field.current !== undefined));
 
   return <>{(['previous', 'current'] as const).map(side => (
     <td key={side}>
       {fields.some(field => field[side] !== undefined)
         ? fields.map(field => field[side] === undefined ? null : (
-          <div key={field.key}>{field.label}: {field[side]}</div>
+          <div key={field.key}>{field[side]}</div>
         ))
         : '—'}
     </td>
@@ -115,6 +115,7 @@ function AuditChanges({ previous, current }: { previous: unknown; current: unkno
 
 export function AuditPanel() {
   const [audit, setAudit] = useState<AuditLog[]>([]);
+  const [total, setTotal] = useState(0);
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -127,10 +128,11 @@ export function AuditPanel() {
     if (!validPeriod) return;
     const controller = new AbortController();
     setAudit([]);
+    setTotal(0);
     setLoading(true);
     const timer = window.setTimeout(() => {
-      void api.get<AuditLog[]>('/audit', { params: { limit: 100, offset, search, dateFrom, dateTo }, signal: controller.signal })
-        .then(({ data }) => { if (!controller.signal.aborted) { setAudit(data); setError(''); } })
+      void api.get<{ rows: AuditLog[]; total: number }>('/audit', { params: { limit: 20, offset, search, dateFrom, dateTo }, signal: controller.signal })
+        .then(({ data }) => { if (!controller.signal.aborted) { setAudit(data.rows); setTotal(data.total); setError(''); } })
         .catch(err => { if (!controller.signal.aborted) setError(apiErrorMessage(err)); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, 250);
@@ -164,10 +166,9 @@ export function AuditPanel() {
               <tr key={row.idLog}>
                 <td>{formatDateTime(row.fechaHora)}</td>
                 <td>{formatLabel(row.accion, actionLabels)}</td>
-                <td>
-                  {row.entidadAfectada ? formatLabel(row.entidadAfectada, entityLabels) : 'Sin dato'}
-                  {row.entidadAfectada && row.idEntidadAfectada != null && ` #${row.idEntidadAfectada}`}
-                </td>
+                <td>{row.nombreRegistro || (row.entidadAfectada
+                  ? `${formatLabel(row.entidadAfectada, entityLabels)}${row.idEntidadAfectada != null ? ` ${row.idEntidadAfectada}` : ''}`
+                  : 'Sin dato')}</td>
                 <td>{row.usuario?.nombreCompleto?.trim() || row.usuario?.email || 'Sin usuario asociado'}</td>
                 <AuditChanges previous={row.valorAnterior} current={row.valorNuevo} />
               </tr>
@@ -176,11 +177,7 @@ export function AuditPanel() {
         </table>
       </div>
       {!loading && !error && !audit.length && <p className="empty-state">No hay registros de auditoría.</p>}
-      <div className="audit-pages">
-        <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 100))}>Anterior</button>
-        <span>Página {Math.floor(offset / 100) + 1}</span>
-        <button type="button" disabled={audit.length < 100 || loading} onClick={() => setOffset(offset + 100)}>Siguiente</button>
-      </div>
+      {!loading && <TablePagination currentPage={Math.floor(offset / 20) + 1} totalItems={total} pageSize={20} maxVisiblePages={5} onPageChange={page => setOffset((page - 1) * 20)} />}
     </section>
   );
 }

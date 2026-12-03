@@ -218,6 +218,7 @@ export type Plan = {
 };
 
 export type AuditLog = {
+  nombreRegistro?: string | null;
   valorAnterior?: unknown;
   valorNuevo?: unknown;
   idLog: string;
