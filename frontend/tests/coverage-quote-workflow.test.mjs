@@ -25,7 +25,7 @@ async function harness(t,{company=1,state='Factible',quoted=false,outside=false,
   t.mock.method(URL,'createObjectURL',()=> 'blob:qa');
   let pdfOpened=0,tree,props,coverageOutside=outside;
   const calls=[],maps=[],tiles=[],notices=[];
-  const leaflet={map:()=>{const m={zones:[],pins:[],views:[],bounds:[],handlers:{},setView(p){this.views.push(p);return this;},getZoom:()=>12,
+  const leaflet={map:(_container,options)=>{const m={options,zones:[],pins:[],views:[],bounds:[],handlers:{},setView(p){this.views.push(p);return this;},getZoom:()=>12,
     fitBounds(p){this.bounds.push(p);},on(k,v){this.handlers[k]=v;},invalidateSize(){},remove(){}};maps.push(m);return m;},
     tileLayer:()=>{const tile={handlers:{},addTo(){return this;},on(k,v){this.handlers[k]=v;return this;},off(){}};tiles.push(tile);return tile;},
     layerGroup:()=>({addTo(map){this.map=map;return this;},clearLayers(){this.map.zones=[];this.map.pins=[];}}),
@@ -244,25 +244,61 @@ test('geocodificación fallida deja reintentar y conserva el motivo sin inventar
   assert.ok(h.text().includes('No se pudo ubicar la dirección'));
   assert.equal(h.persisted().latitud,null); assert.equal(h.persisted().comuna,null);
 });
-test('Factible heredado sin coordenadas: no habilita cotizar; ubicación manual persiste el punto y recalcula la factibilidad',async t=>{
-  const h=await harness(t,{canEdit:true,noLocation:true,geocodeDisabled:true});
-  assert.equal(h.persisted().estadoPipeline,'Factible');
-  assert.ok(h.text().includes('La ubicación automática no está habilitada'),'explica por qué no se ubicó');
-  assert.equal(h.button('Generar cotización'),undefined,'un Factible sin punto guardado no es una ubicación confirmada');
-  assert.equal(h.calls.filter(c=>c.path==='/coverage/check').length,0);
-  assert.ok(h.tree.root.findAllByProps({placeholder:'-33.57'}).length>0,'ofrece coordenadas manuales');
-  await act(async()=>h.maps.at(-1).handlers.click({latlng:{lat:-33.475,lng:-70.675}}));await h.tick();
-  const writes=h.calls.filter(c=>c.path.endsWith('/location'));
-  assert.equal(writes.length,1);assert.deepEqual(writes[0].body,{ubicacion:{latitud:-33.475,longitud:-70.675}});
-  assert.equal(h.persisted().latitud,-33.475);assert.equal(h.persisted().estadoPipeline,'Factible');
-  assert.ok(h.button('Generar cotización'),'cotizar solo tras punto guardado y cobertura del backend');
-  assert.equal(h.tree.root.findAllByProps({placeholder:'-33.57'}).length,0,'un punto guardado solo se corrige desde Editar');
+test('Factible heredado sin coordenadas: la ficha consulta y el editor guarda el punto manual', async t => {
+  const h = await harness(t, { canEdit: true, noLocation: true, geocodeDisabled: true });
+  const map = h.maps.at(-1);
+  assert.equal(map.options.scrollWheelZoom, true);
+  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  assert.equal(h.calls.filter(call => call.path === '/coverage/geocode').length, 0);
+  assert.equal(h.button('Generar cotización'), undefined);
+  await act(async () => map.handlers.click({ latlng: { lat: -33.475, lng: -70.675 } }));
+  await h.tick();
+  assert.deepEqual(map.pins, []);
+  assert.equal(h.calls.some(call => call.path.startsWith('/prospects/')), false);
+
+  await act(async () => h.button('Editar prospecto').props.onClick());
+  await h.tick();
+  assert.match(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  await act(async () => map.handlers.click({ latlng: { lat: -33.475, lng: -70.675 } }));
+  await h.tick();
+  assert.equal(h.persisted().latitud, null);
+  await h.save();
+  await h.tick();
+  const writes = h.calls.filter(call => call.path === '/prospects/10');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].body.ubicacion, { latitud: -33.475, longitud: -70.675 });
+  assert.equal(h.persisted().estadoPipeline, 'Factible');
+  assert.ok(h.button('Generar cotización'));
+  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  await act(async () => map.handlers.click({ latlng: { lat: -34, lng: -71 } }));
+  await h.tick();
+  assert.deepEqual(map.pins, [[-33.475, -70.675]]);
+  assert.equal(h.calls.filter(call => call.path === '/prospects/10' || call.path.endsWith('/location')).length, 1);
 });
 
-test('Factible heredado sin coordenadas fuera de cobertura queda No Factible y no cotiza',async t=>{
-  const h=await harness(t,{canEdit:true,noLocation:true,geocodeDisabled:true,outside:true});
-  await act(async()=>h.maps.at(-1).handlers.click({latlng:{lat:-35,lng:-70.675}}));await h.tick();
-  assert.equal(h.persisted().estadoPipeline,'No Factible');assert.equal(h.button('Generar cotización'),undefined);
+test('Factible heredado sin coordenadas fuera de cobertura queda No Factible al guardar y no cotiza', async t => {
+  const h = await harness(t, { canEdit: true, noLocation: true, geocodeDisabled: true, outside: true });
+  await act(async () => h.button('Editar prospecto').props.onClick());
+  await act(async () => h.maps.at(-1).handlers.click({ latlng: { lat: -35, lng: -70.675 } }));
+  await h.tick();
+  await h.save();
+  await h.tick();
+  assert.equal(h.persisted().estadoPipeline, 'No Factible');
+  assert.equal(h.button('Generar cotización'), undefined);
+});
+
+test('No Factible sin coordenadas conserva el mapa sin selección manual incluso al editar datos', async t => {
+  const h = await harness(t, { state: 'No Factible', canEdit: true, noLocation: true, outside: true, geocodeDisabled: true });
+  const map = h.maps.at(-1);
+  assert.equal(map.options.scrollWheelZoom, true);
+  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  await act(async () => h.button('Editar prospecto').props.onClick());
+  await h.tick();
+  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  await act(async () => map.handlers.click({ latlng: { lat: -35, lng: -70.675 } }));
+  await h.tick();
+  assert.deepEqual(map.pins, []);
+  assert.equal(h.calls.some(call => call.path.startsWith('/prospects/')), false);
 });
 
 test('Cotizacion Enviada sin coordenadas no escribe ubicación desde el resumen: requiere Editar',async t=>{
@@ -274,12 +310,13 @@ test('Cotizacion Enviada sin coordenadas no escribe ubicación desde el resumen:
   assert.ok(h.tree.root.findAllByProps({placeholder:'-33.57'}).length>0,'al editar sí puede marcar el punto');
 });
 
-test('candidato automático guardado: la cobertura se verifica por coordenadas y el punto se corrige desde Editar',async t=>{
+test('candidato automático en Editar: verifica cobertura y permite corregir antes de guardar',async t=>{
   const h=await harness(t,{canEdit:true,noLocation:true});
-  const location=h.calls.filter(c=>c.path.endsWith('/location'));
-  assert.equal(location.length,1);assert.deepEqual(location[0].body,{ubicacion:{latitud:-33.475,longitud:-70.675}});
-  assert.ok(h.calls.some(c=>c.path==='/coverage/check'&&c.body.latitud===-33.475),'la factibilidad viene de /coverage/check, no del geocodificador');
+  assert.equal(h.calls.some(c=>c.path==='/coverage/geocode'),false);
   await act(async()=>h.button('Editar prospecto').props.onClick());
+  await h.tick();
+  assert.ok(h.calls.some(c=>c.path==='/coverage/check'&&c.body.latitud===-33.475),'la factibilidad viene de /coverage/check, no del geocodificador');
+  assert.equal(h.persisted().latitud,null,'la sugerencia automática queda como borrador hasta guardar');
   const coordinate=placeholder=>h.tree.root.findAllByProps({placeholder})[0];
   assert.ok(coordinate('-33.57'),'al editar se puede corregir el punto');
   await act(async()=>coordinate('-33.57').props.onChange({target:{value:'-33.48'}}));
