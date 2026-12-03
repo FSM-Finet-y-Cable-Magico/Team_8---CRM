@@ -121,11 +121,12 @@ export class VoluntaryTerminationDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idContrato?: number;
   @IsIn(['PRESENCIAL', 'TELEFONO', 'CORREO', 'WHATSAPP', 'PORTAL', 'OTRO']) canal!: string;
   @IsIn(['TITULAR', 'REPRESENTANTE']) solicitante!: string;
-  @IsDateString() requerimientoEn!: string;
-  @IsString() @MaxLength(500) evidencia!: string;
+  // Accepted for older clients; the server records the registration time.
+  @IsOptional() @IsDateString() requerimientoEn?: string;
+  @IsOptional() @IsString() @MaxLength(500) evidencia?: string;
   @IsString() @MaxLength(1000) descripcion!: string;
-  /** The operator verified the identity and authorization of the requester. */
-  @Equals(true) confirmacionIdentidad!: boolean;
+  @IsOptional() @IsBoolean() confirmacionIdentidad?: boolean;
+  @IsOptional() @IsIn(['Alta', 'Media', 'Baja']) prioridad?: 'Alta' | 'Media' | 'Baja';
 }
 
 export class CancelServiceWithdrawalDto {

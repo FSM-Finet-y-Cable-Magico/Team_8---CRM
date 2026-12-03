@@ -561,3 +561,15 @@ test('el resumen muestra el problema original separado de notas y diagnósticos 
   assert.match(textOf(overview), /Internet intermitente/);
   assert.doesNotMatch(textOf(overview), /Se contactó al cliente|En revisión|Cable suelto/);
 });
+
+
+test('el resumen presenta la hora automática de la baja en Chile y conserva los datos originales', async t => {
+  const description = 'Solicitud de baja\nTérmino de servicio solicitado por el titular vía TELEFONO el 2026-12-03T03:22:04.930Z.\nBaja voluntaria pendiente del cierre aprobado de la orden de retiro.';
+  const original = { ...ticket, descripcion: description };
+  const ctx = await harness(t, 'TicketsPanel', { tickets: [original], categories: [], permissions });
+  const summary = textOf(ctx.tree.root.findByProps({ 'aria-label': 'Resumen del ticket' }));
+  assert.match(summary, /teléfono el 03-12-2026, 00:22/);
+  assert.doesNotMatch(summary, /2026-12-03T03:22:04.930Z|TELEFONO/);
+  assert.doesNotMatch(summary, /hora de Chile/);
+  assert.equal(original.descripcion, description);
+});

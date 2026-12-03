@@ -85,8 +85,8 @@ function CoverageWorkspace({ idEmpresa, scope, companies = [], canManage = true 
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(instance);
-    const tileTimer = window.setTimeout(() => setMapWarning('La cartografía base no responde. Los polígonos comerciales siguen disponibles; revisa conectividad o permisos CSP.'), 8000);
-    tiles.on('tileerror', () => setMapWarning('No se pudo cargar OpenStreetMap. Revisa conectividad, bloqueos del navegador o CSP; los polígonos no se han modificado.'));
+    const tileTimer = window.setTimeout(() => setMapWarning('El mapa está tardando en cargar. Puedes seguir consultando las zonas comerciales.'), 8000);
+    tiles.on('tileerror', () => setMapWarning('No se pudo cargar el mapa. Tus zonas comerciales siguen disponibles.'));
     tiles.on('tileload', () => { window.clearTimeout(tileTimer); setMapWarning(''); });
     map.current = instance;
     zoneLayers.current = L.layerGroup().addTo(instance);
@@ -256,9 +256,9 @@ function CoverageWorkspace({ idEmpresa, scope, companies = [], canManage = true 
         </div>}
         <div className={'coverage-map-stage ' + (editing && addingPoints ? 'is-drawing' : '')}>
           <div ref={mapElement} className="coverage-admin-map" aria-label="Mapa administrativo de cobertura"/>
-          {mapWarning && <p className="coverage-map-warning" role="status">{mapWarning}</p>}
           <div className="coverage-legend" aria-label="Leyenda del mapa"><strong>Zonas</strong><span><i className="general"/>Cobertura</span><span><i className="micro"/>Microzona</span>{editing && <span><i className="draft"/>En edición</span>}</div>
         </div>
+        {mapWarning && <p className="coverage-map-warning" role="status">{mapWarning}</p>}
       </div>
       {editing && canManage ? <form className="coverage-zone-editor" onSubmit={save}>
         <header><div><span className="coverage-editor-kind">{zoneName(editor.tipoZona)}</span><h3 ref={editorHeading} tabIndex={-1}>{editor.id ? editor.nombre || 'Editar zona' : 'Crear zona'}</h3></div><button type="button" className="coverage-icon" aria-label="Cancelar edición de zona" disabled={saving} onClick={cancelEdit}><X size={18}/></button></header>

@@ -33,11 +33,9 @@ const CLOSED_REQUEST_STATES = ['CANCELADA', 'CERRADA'];
 /** Voluntary termination requested by the customer (FINET 13-11-2026): same engine, different commercial rules. */
 export const WITHDRAWAL_MOTIVE_VOLUNTARY = 'VOLUNTARIA';
 const ENGINE_MOTIVES: readonly string[] = [WITHDRAWAL_MOTIVE_MOROSITY, WITHDRAWAL_MOTIVE_VOLUNTARY];
-/** Tolerance for the clock of the device that registers the requirement (a requirement is never in the future). */
-const REQUIREMENT_CLOCK_SKEW_MS = 5 * 60_000;
 export type VoluntaryTerminationInput = {
-  rut: string; idServicio: number; idContrato?: number; canal: string; solicitante: string; requerimientoEn: string;
-  evidencia: string; descripcion: string; confirmacionIdentidad: boolean;
+  rut: string; idServicio: number; idContrato?: number; canal: string; solicitante: string; requerimientoEn?: string;
+  evidencia?: string; descripcion: string; confirmacionIdentidad?: boolean; prioridad?: 'Alta' | 'Media' | 'Baja';
 };
 /** Legitimate, auditable system actor of the automatic finalization (no user is impersonated). */
 export const WITHDRAWAL_SYSTEM_ACTOR = 'SISTEMA_G8_SEGUIMIENTO_RETIROS';
@@ -729,17 +727,14 @@ export class WithdrawalWorkflowService {
    * An active morosity withdrawal already sent to G3 is reused (no second OT); one never sent is cancelled and replaced.
    */
   async terminateVoluntarily(dto: VoluntaryTerminationInput, currentUser: AuthUser) {
-    if (dto.confirmacionIdentidad !== true) throw new BadRequestException({ code: 'TERMINATION_IDENTITY_NOT_CONFIRMED', message: 'Confirma que verificaste la identidad y autorización del titular.' });
     const rut = validateRut(dto.rut ?? '');
     if (!rut.valid || !rut.normalized) throw new BadRequestException({ code: 'TERMINATION_RUT_INVALID', message: rut.reason ?? 'RUT inválido' });
     if (!TERMINATION_CHANNELS.includes(dto.canal as never)) throw new BadRequestException({ code: 'TERMINATION_CHANNEL_INVALID', message: 'Indica el canal por el que el titular pidió el término.' });
     if (!TERMINATION_REQUESTERS.includes(dto.solicitante as never)) throw new BadRequestException({ code: 'TERMINATION_REQUESTER_INVALID', message: 'Indica si lo pidió el titular o un representante autorizado.' });
-    const requerimientoEn = new Date(dto.requerimientoEn);
-    if (Number.isNaN(requerimientoEn.getTime()) || requerimientoEn.getTime() > Date.now() + REQUIREMENT_CLOCK_SKEW_MS) {
-      throw new BadRequestException({ code: 'TERMINATION_REQUIREMENT_DATE_INVALID', message: 'Indica la fecha y hora reales del requerimiento (no futuras).' });
-    }
-    const evidencia = dto.evidencia?.trim() ?? '';
-    if (evidencia.length < 5 || evidencia.length > 500) throw new BadRequestException({ code: 'TERMINATION_EVIDENCE_REQUIRED', message: 'Registra la evidencia del requerimiento (5 a 500 caracteres).' });
+    const requerimientoEn = new Date();
+    const evidencia = dto.evidencia?.trim() || null;
+    if (evidencia !== null && (evidencia.length < 5 || evidencia.length > 500)) throw new BadRequestException('La evidencia opcional debe tener entre 5 y 500 caracteres.');
+    if (dto.prioridad !== undefined && !['Alta', 'Media', 'Baja'].includes(dto.prioridad)) throw new BadRequestException('Selecciona una prioridad válida.');
     const descripcion = dto.descripcion?.trim() ?? '';
     if (descripcion.length < 10 || descripcion.length > 1000) throw new BadRequestException({ code: 'TERMINATION_DESCRIPTION_REQUIRED', message: 'Describe la solicitud del titular (10 a 1000 caracteres).' });
     const authorized = await this.prisma.servicioContratado.findUnique({ where: { idServicio: dto.idServicio } });
@@ -798,7 +793,7 @@ export class WithdrawalWorkflowService {
           technicalRequest = active.idSolicitudRetiro; reused = true;
         }
       }
-      const requirementText = `Término de servicio solicitado por ${dto.solicitante === 'TITULAR' ? 'el titular' : 'un representante autorizado'} vía ${dto.canal} el ${requerimientoEn.toISOString()}. Evidencia: ${evidencia}.`;
+      const requirementText = `Término de servicio solicitado por ${dto.solicitante === 'TITULAR' ? 'el titular' : 'un representante autorizado'} vía ${dto.canal} el ${requerimientoEn.toISOString()}.${evidencia ? ` Evidencia: ${evidencia}.` : ''}`;
       let request = reused ? await tx.servicioRetiroSolicitud.findUnique({ where: { idSolicitudRetiro: technicalRequest! } }) : null;
       if (!reused) {
         request = await tx.servicioRetiroSolicitud.create({ data: {
@@ -810,7 +805,7 @@ export class WithdrawalWorkflowService {
       }
       const ticket = await this.tickets.createWithdrawalTicket(tx, {
         idEmpresa: service.idEmpresa, idCliente: service.idCliente, idServicio: service.idServicio, idContrato: service.idContrato,
-        idSolicitudRetiro: technicalRequest, idAviso: null, idUsuario: currentUser.idUsuario, categoria: TERMINATION_TICKET_CATEGORY,
+        idSolicitudRetiro: technicalRequest, idAviso: null, idUsuario: currentUser.idUsuario, categoria: TERMINATION_TICKET_CATEGORY, prioridad: dto.prioridad,
         descripcion: `${descripcion}\n${requirementText}\nBaja voluntaria pendiente del cierre aprobado de la orden de retiro.`,
       });
       const retiroTecnico = reused ? 'REUTILIZA_SOLICITUD_EXISTENTE' as const : 'NUEVA_SOLICITUD' as const;

@@ -31,7 +31,7 @@ export const TERMINATION_REQUESTERS = ['TITULAR', 'REPRESENTANTE'] as const;
 /** Voluntary commercial termination of a service (g8_retiros.termino_servicio, 003). */
 export type ServiceTermination = {
   idServicio: number; idEmpresa: number; idCliente: number; idContrato: number; idTicket: number; idSolicitudRetiro: number | null;
-  requerimientoEn: Date; canal: (typeof TERMINATION_CHANNELS)[number]; solicitante: (typeof TERMINATION_REQUESTERS)[number]; evidencia: string;
+  requerimientoEn: Date; canal: (typeof TERMINATION_CHANNELS)[number]; solicitante: (typeof TERMINATION_REQUESTERS)[number]; evidencia: string | null;
   idUsuarioResponsable: number; terminoComercialEn: Date | null; cierreTecnicoEn: Date | null;
 };
 

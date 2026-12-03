@@ -149,8 +149,8 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(instance);
-    const tileTimer = window.setTimeout(() => setMapWarning('La cartografía base no responde. Revisa conectividad o permisos CSP; puedes usar las zonas y coordenadas manuales.'), 8000);
-    tiles.on('tileerror', () => setMapWarning('No se pudo cargar la cartografía OpenStreetMap. Revisa conectividad, bloqueos del navegador o CSP. Las coordenadas manuales siguen disponibles.'));
+    const tileTimer = window.setTimeout(() => setMapWarning('El mapa está tardando en cargar. Revisa tu conexión.'), 8000);
+    tiles.on('tileerror', () => setMapWarning('No se pudo cargar el mapa. Revisa tu conexión e inténtalo de nuevo.'));
     tiles.on('tileload', () => { window.clearTimeout(tileTimer); setMapWarning(''); });
     map.current = instance;
     layers.current = L.layerGroup().addTo(instance);
