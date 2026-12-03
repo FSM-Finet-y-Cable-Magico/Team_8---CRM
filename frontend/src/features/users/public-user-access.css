@@ -1,0 +1,61 @@
+.public-user-access {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(32px, 8vh, 72px) clamp(20px, 5vw, 48px);
+  color: #1e332b;
+}
+
+.user-access-content { width: min(100%, 480px); }
+.user-access-heading { margin-bottom: 28px; }
+.user-access-heading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: #246c57;
+  font-size: .85rem;
+  font-weight: 650;
+}
+.public-user-access h1 { margin: 0; font-size: clamp(1.8rem, 5.6vw, 2.55rem); line-height: 1.12; }
+.user-access-form { display: grid; gap: 18px; }
+.user-access-field { display: grid; gap: 7px; }
+.user-access-field input { min-height: 48px; width: 100%; }
+.user-access-confirmation .user-access-notice { margin-top: 6px; }
+.user-access-field input[aria-invalid="true"] { border-color: #b74a3b; }
+.user-access-form > button { width: 100%; min-height: 46px; margin-top: 4px; }
+
+.user-access-strength { display: grid; gap: 9px; }
+.user-access-strength-label { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: #43574d; }
+.user-access-meter { height: 6px; overflow: hidden; border-radius: 999px; background: #dce5df; }
+.user-access-meter span { display: block; height: 100%; border-radius: inherit; transition: width .2s ease, background-color .2s ease; }
+.user-access-meter .is-weak { background: #b74a3b; }
+.user-access-meter .is-medium { background: #ad7209; }
+.user-access-meter .is-strong { background: #15804e; }
+.user-access-checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  list-style: none;
+  padding: 1px 0 0;
+  margin: 0;
+  color: #4a5d53;
+  font-size: .8rem;
+}
+.user-access-checks li { display: flex; align-items: center; gap: 6px; }
+.user-access-checks li.is-met { color: #146a44; font-weight: 650; }
+.user-access-checks svg { flex: none; }
+.user-access-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.user-access-notice { margin: 0; color: #963a2c; font-size: .88rem; line-height: 1.5; }
+.user-access-content.is-complete { text-align: center; }
+.user-access-success-icon { color: #15804e; margin-bottom: 18px; }
+.user-access-success p { margin: 12px 0 16px; color: #43574d; }
+.user-access-login { color: #246c57; font-weight: 650; text-underline-offset: .25em; }
+
+@media (max-width: 360px) {
+  .user-access-checks { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .user-access-meter span { transition: none; }
+}

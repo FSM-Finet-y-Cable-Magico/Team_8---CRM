@@ -67,12 +67,12 @@ function CoverageWorkspace({ idEmpresa, scope, companies = [], canManage = true 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const loadZones = useCallback(async (signal?: AbortSignal) => {
     if (!readCompanyIds) { setLoading(false); return; }
-    setLoading(true); setError('');
+    setLoading(true);
     try {
       const responses = await Promise.all(readCompanyIds.split(',').map(id => api.get<Zone[]>('/coverage/zones', { params: { idEmpresa: Number(id) }, signal })));
       if (mounted.current && !signal?.aborted) setZones([...new Map(responses.flatMap(response => response.data).map(zone => [zone.idZonaPago, zone])).values()]);
-    } catch (err) {
-      if (mounted.current && !signal?.aborted) setError(apiErrorMessage(err));
+    } catch {
+      if (mounted.current && !signal?.aborted) setZones([]);
     } finally {
       if (mounted.current && !signal?.aborted) setLoading(false);
     }
@@ -292,7 +292,6 @@ function CoverageWorkspace({ idEmpresa, scope, companies = [], canManage = true 
             {!assignedPlans(zone).length && <p>Esta zona aún no tiene planes asignados.{canManage && ' Puedes asignarlos desde Planes.'}</p>}
           </section>
         </article>)}
-        {error && <button type="button" className="coverage-outline" onClick={() => void loadZones()}>Reintentar carga</button>}
       </section>}
     </div>
     <Modal title="Eliminar zona" open={Boolean(deletingZone)} onClose={closeDelete}>

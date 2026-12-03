@@ -228,7 +228,6 @@ textarea {
   color: #566c62; font-size: inherit; font-weight: 500; text-transform: none; pointer-events: none;
 }
 .chilean-phone-input > input { padding-left: 58px; }
-.section-read-error { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; font-size: .8rem; color: #64786e; }
 .customer-profile-edit .chilean-phone-input > input { padding-left: 53px; }
 .customer-profile-edit .chilean-phone-input > .chilean-phone-prefix { width: 43px; font-size: .8rem; border-radius: 4px 0 0 4px; }
 
@@ -3626,18 +3625,11 @@ button.profile-menu-item.danger:hover {
 .modal-card:has(.user-delete-dialog) { width: min(480px, 100%); }
 .user-modal-form { display: grid; gap: 18px; }
 .user-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
-.user-form-grid label,
-.user-reset-fields label { display: grid; gap: 7px; color: #405149; font-size: .8rem; font-weight: 500; }
+.user-form-grid label { display: grid; gap: 7px; color: #405149; font-size: .8rem; font-weight: 500; }
 .user-form-grid input,
-.user-form-grid select,
-.user-reset-fields input { font-weight: 400; }
+.user-form-grid select { font-weight: 400; }
 .user-form-grid input:read-only { border-color: #d9dfdc; color: #7b8782; background: #eef1ef; cursor: not-allowed; }
-.user-password-field { grid-column: 1 / -1; }
-.user-access-section { display: grid; gap: 12px; }
-.user-reset-trigger { display: inline-flex; width: fit-content; align-items: center; gap: 7px; }
-.user-reset-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; border: 1px solid #dce7e2; border-radius: 10px; padding: 14px; background: #f8fbf9; }
-.user-reset-fields button { white-space: nowrap; }
-.user-modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.user-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .user-modal-actions button { width: auto; }
 .user-delete-dialog p { margin: 0; color: #506159; line-height: 1.55; }
 .user-delete-confirm { background: #b7473c; }
@@ -3645,9 +3637,7 @@ button.profile-menu-item.danger:hover {
 
 @media (max-width: 620px) {
   .users-catalog-heading { align-items: flex-start; flex-direction: column; }
-  .user-form-grid,
-  .user-reset-fields { grid-template-columns: 1fr; }
-  .user-reset-fields button { width: 100%; }
+  .user-form-grid { grid-template-columns: 1fr; }
 }
 
 /* Dashboard ejecutivo: superficies agrupadas, legibles y con menor sensación de tarjetas repetidas. */

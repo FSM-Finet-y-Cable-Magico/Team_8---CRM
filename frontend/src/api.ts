@@ -57,6 +57,7 @@ export type UserRow = {
   nombreCompleto: string;
   email: string | null;
   activo: boolean | null;
+  accesoPendiente?: boolean;
   empresa: string | null;
   roles: Role[];
 };

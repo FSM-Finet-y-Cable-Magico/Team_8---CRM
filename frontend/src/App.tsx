@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import {
   api,
-  apiErrorMessage,
   AuditLog,
   AuthUser,
   Company,
@@ -164,8 +163,8 @@ type Summary = {
   }>;
 };
 
-export default function App() {
-  const [user, setUser] = useState<AuthUser | null>(restoreSession);
+export default function App({ startAtLogin = false }: { startAtLogin?: boolean }) {
+  const [user, setUser] = useState<AuthUser | null>(() => startAtLogin ? null : restoreSession());
 
   useEffect(() => {
     if (user) return monitorSession(() => setUser(null));
@@ -179,7 +178,10 @@ export default function App() {
   }, []);
 
   if (!user) {
-    return <LoginScreen onLogin={setUser} />;
+    return <LoginScreen onLogin={signedInUser => {
+      if (startAtLogin) window.history.replaceState(null, '', '/');
+      setUser(signedInUser);
+    }} />;
   }
 
   return <Dashboard key={user.idUsuario} user={user} onLogout={() => setUser(null)} />;
@@ -205,12 +207,10 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
   const dataRequest = useRef<AbortController | null>(null);
   const loadedScope = useRef<string | null>(null);
   const companiesScope = useRef<string | null>(null);
-  const [sectionError, setSectionError] = useState('');
   const dataScope = useRef(scope);
   dataScope.current = scope;
   const [prospects, setProspects] = useState<Prospect[]>([]);
   const [prospectsLoading, setProspectsLoading] = useState(true);
-  const [prospectsError, setProspectsError] = useState('');
   const prospectsRequest = useRef<AbortController | null>(null);
   const prospectsScope = useRef(scope);
   const [pendingActivationProspects, setPendingActivationProspects] = useState<Prospect[]>([]);
@@ -249,7 +249,7 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
     parentSignal?.addEventListener('abort', abort, { once: true });
     if (parentSignal?.aborted) controller.abort();
     const current = () => !controller.signal.aborted && dataScope.current === scope;
-    if (!background) { setProspectsLoading(true); setProspectsError(''); }
+    if (!background) setProspectsLoading(true);
     if (prospectsScope.current !== scope) {
       prospectsScope.current = scope;
       setProspects([]);
@@ -258,11 +258,9 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
       const { data } = await api.get<Prospect[]>('/prospects', { params: { scope }, timeout: 15000, signal: controller.signal });
       if (current() && !(background && isRefreshPaused())) {
         setProspects(previous => background && JSON.stringify(previous) === JSON.stringify(data) ? previous : data);
-        setProspectsError('');
       }
       return true;
-    } catch (error) {
-      if (current()) setProspectsError(apiErrorMessage(error));
+    } catch {
       return false;
     } finally {
       parentSignal?.removeEventListener('abort', abort);
@@ -277,9 +275,8 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
     const controller = new AbortController();
     dataRequest.current = controller;
     const current = () => !controller.signal.aborted && dataScope.current === scope;
-    const errors: string[] = [];
+    let failed = false;
     const jobs: Promise<unknown>[] = [];
-    if (!background) setSectionError('');
     function read<T>(path: string, setter: Dispatch<SetStateAction<T>>, params?: Record<string, unknown>, onData?: (data: T) => void) {
       jobs.push(api.get<T>(path, { params, signal: controller.signal, timeout: 15000 }).then(({ data }) => {
         if (!current() || (background && isRefreshPaused())) return;
@@ -287,20 +284,20 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
         setter(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data);
         onData?.(data);
         if (path === '/companies') companiesScope.current = scope;
-      }).catch(error => { if (current()) errors.push(apiErrorMessage(error)); }));
+      }).catch(() => { failed = true; }));
     }
     const inView = (...tabs: Tab[]) => tabs.includes(activeTab);
     if (companiesScope.current !== scope) {
       if (isAdmin) read('/companies', setCompanies);
       else if (activeTab !== 'dashboard') jobs.push(api.get<Summary>('/companies/summary', { params: { scope }, signal: controller.signal, timeout: 15000 }).then(({ data }) => {
         if (current()) { setCompanies(data.empresas); companiesScope.current = scope; }
-      }).catch(error => { if (current()) errors.push(apiErrorMessage(error)); }));
+      }).catch(() => { failed = true; }));
     }
     if (activeTab === 'dashboard') read('/companies/summary', setSummary, { scope }, result => {
       if (!isAdmin && result) { setCompanies(result.empresas); companiesScope.current = scope; }
     });
     if (permissions.viewProspects && inView('dashboard', 'prospects', 'installations')) {
-      jobs.push(loadProspects(background, controller.signal).then(ok => { if (!ok && current()) errors.push('No se pudieron actualizar los prospectos. Inténtalo nuevamente.'); }));
+      jobs.push(loadProspects(background, controller.signal).then(ok => { if (!ok) failed = true; }));
     }
     if (inView('prospects', 'customers', 'plans')) read('/plans', setPlans, { scope, includeInactive: permissions.managePlans ? 'true' : undefined });
     if ((canManageCustomers || permissions.installEquipment) && inView('dashboard', 'customers', 'installations', 'commercial')) read('/customers', setCustomers, { scope });
@@ -313,9 +310,8 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
     if (isAdmin && activeTab === 'audit') read('/audit', setAudit, { limit: 40 });
     await Promise.all(jobs);
     if (!current()) return false;
-    setSectionError(errors.length ? 'No se pudieron actualizar los datos de esta sección. Inténtalo nuevamente.' : '');
     if (dataRequest.current === controller) dataRequest.current = null;
-    return errors.length === 0;
+    return !failed;
   }
 
   useEffect(() => {
@@ -410,9 +406,6 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
         </Modal>
 
         <section className="content-shell">
-          {sectionError && <div className="section-read-error" role="status">
-            <span>{sectionError}</span> <button type="button" className="link-button" onClick={() => void loadData()}>Reintentar</button>
-          </div>}
           {activeTab === 'dashboard' && (
             <DashboardHome
               summary={summary}
@@ -451,8 +444,6 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
               prospects={prospects}
               scope={scope}
               loading={prospectsLoading}
-              loadError={prospectsError}
-              onReload={() => void loadProspects()}
               plans={plans}
               writeCompanyId={writeCompanyId}
               permissions={permissions}

@@ -17,6 +17,7 @@ async function setup(t, fail = false, overrides = {}) {
   const api = {
     delete: async path => { calls.push(['delete', path]); if (fail) throw Error('No se pudo eliminar'); },
     patch: async (path, data) => { calls.push(['patch', path, data]); },
+    post: async path => { calls.push(['post', path]); return { data: { correo: 'sent' } }; },
   };
   const mocks = {
     '../../api': { api, apiErrorMessage: error => error.message },
@@ -28,6 +29,9 @@ async function setup(t, fail = false, overrides = {}) {
       const [message, showMessage] = React.useState('');
       return { message, showMessage, clearMessage: () => showMessage('') };
     } },
+    '../../shared/components/ToastNotice': {
+      ToastNotice: ({ message }) => message ? React.createElement('p', { role: 'status' }, message) : null,
+    },
   };
   const exports = {};
   new Function('require', 'exports', compiled)(name => mocks[name] ?? require(name), exports);
@@ -62,6 +66,18 @@ test('el toggle desactiva al usuario y conserva su fila', async t => {
   await act(async () => tree.root.findByProps({ role: 'switch' }).props.onClick());
   assert.deepEqual(calls, [['patch', '/users/2/status', { activo: false }]]);
   assert.equal(tree.root.findAllByType('tbody')[0].findAllByType('tr').length, 1);
+});
+
+test('restablecer contraseña solicita el correo desde Editar usuario sin guardar el formulario', async t => {
+  const { tree, calls } = await setup(t);
+  await act(async () => tree.root.findByProps({ 'aria-label': 'Editar a Usuario de prueba' }).props.onClick());
+  const dialog = tree.root.findByProps({ role: 'dialog' });
+  const reset = dialog.findAllByType('button').find(node => node.props.children === 'Restablecer contraseña');
+  assert.equal(reset.props.type, 'button');
+  await act(async () => reset.props.onClick());
+  assert.deepEqual(calls, [['post', '/users/2/access-link']]);
+  assert.equal(tree.root.findAllByProps({ role: 'dialog' }).length, 1);
+  assert.match(JSON.stringify(tree.toJSON()), /Correo de restablecimiento enviado/);
 });
 
 test('desactiva una cuenta histórica sin correo y sin reenviar o sustituir sus perfiles', async t => {

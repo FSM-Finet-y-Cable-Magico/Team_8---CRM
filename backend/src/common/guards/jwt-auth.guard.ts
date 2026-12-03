@@ -24,7 +24,14 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Token invalido o expirado');
     }
     if (!Number.isSafeInteger(payload.idUsuario) || payload.idUsuario <= 0) throw new UnauthorizedException('Token invalido o expirado');
-    const user = await this.prisma.usuario.findUnique({ where: { idUsuario: payload.idUsuario }, include: { usuarioRoles: { include: { rol: true } } } })
+    const user = await this.prisma.usuario.findUnique({
+      where: { idUsuario: payload.idUsuario },
+      select: {
+        idUsuario: true, idEmpresa: true, email: true, nombreCompleto: true,
+        activo: true, fechaEliminacion: true, versionSesion: true,
+        usuarioRoles: { select: { rol: { select: { nombreRol: true } } } },
+      },
+    })
       .catch(() => { throw new ServiceUnavailableException('No se pudo verificar la sesión. Inténtalo nuevamente.'); });
     if (!user || user.activo === false || user.fechaEliminacion != null || (user.versionSesion ?? 0) !== (payload.versionSesion ?? 0)) {
       throw new UnauthorizedException('Token invalido o expirado');

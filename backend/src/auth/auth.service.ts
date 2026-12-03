@@ -19,13 +19,10 @@ export class AuthService {
     const email = dto.email.trim().toLowerCase();
     const user = await this.prisma.usuario.findUnique({
       where: { email },
-      include: {
-        empresa: true,
-        usuarioRoles: {
-          include: {
-            rol: true,
-          },
-        },
+      select: {
+        idUsuario: true, idEmpresa: true, email: true, nombreCompleto: true,
+        activo: true, fechaEliminacion: true, versionSesion: true, passwordHash: true,
+        usuarioRoles: { select: { rol: { select: { nombreRol: true } } } },
       },
     });
 
@@ -39,6 +36,7 @@ export class AuthService {
       await this.prisma.usuario.update({
         where: { idUsuario: user.idUsuario },
         data: { intentosFallidos: { increment: 1 } },
+        select: { idUsuario: true },
       });
       await this.auditService.record({
         idUsuario: user.idUsuario,
@@ -63,6 +61,7 @@ export class AuthService {
     await this.prisma.usuario.update({
       where: { idUsuario: user.idUsuario },
       data: { intentosFallidos: 0 },
+      select: { idUsuario: true },
     });
     await this.auditService.record({
       idUsuario: user.idUsuario,
