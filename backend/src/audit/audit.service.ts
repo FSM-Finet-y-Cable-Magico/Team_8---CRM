@@ -44,10 +44,40 @@ export class AuditService {
     }
   }
 
-  async list(limit = 50) {
+  async list(limit = 100, search = '', dateFrom?: string, dateTo?: string, offset = 0) {
+    const period = {
+      ...(dateFrom ? { gte: new Date(`${dateFrom}T00:00:00.000Z`) } : {}),
+      ...(dateTo ? { lte: new Date(`${dateTo}T23:59:59.999Z`) } : {}),
+    };
+    const where: Prisma.LogAuditoriaWhereInput = {
+      // Keep existing logs intact. The audit view includes state changes and access attempts.
+      NOT: [
+        { accion: { startsWith: 'CONSULTAR_' } },
+        { accion: { startsWith: 'DESCARGAR_' } },
+        { accion: { startsWith: 'EXPORTAR_' } },
+        { accion: { startsWith: 'IMPORT_PREVIEW_' } },
+        { accion: { startsWith: 'INTENTO_' } },
+        { accion: { startsWith: 'RECHAZAR_' } },
+        { accion: { startsWith: 'ENVIO_FIRMA_REQUIERE_' } },
+        { accion: { startsWith: 'DECISION_COMERCIAL_REQUERIDA' } },
+      ],
+      ...(dateFrom || dateTo ? { fechaHora: period } : {}),
+    };
+    if (search) {
+      delete where.accion;
+      where.OR = [
+        { accion: { contains: search, mode: 'insensitive' } },
+        { entidadAfectada: { contains: search, mode: 'insensitive' } },
+        ...(/^\d+$/.test(search) && Number.isSafeInteger(Number(search)) ? [{ idEntidadAfectada: Number(search) }] : []),
+        { usuario: { is: { nombreCompleto: { contains: search, mode: 'insensitive' } } } },
+        { usuario: { is: { email: { contains: search, mode: 'insensitive' } } } },
+      ];
+    }
     const rows = await this.prisma.logAuditoria.findMany({
-      orderBy: { fechaHora: 'desc' },
-      take: Math.min(limit, 200),
+      where,
+      orderBy: [{ fechaHora: 'desc' }, { idLog: 'desc' }],
+      take: Math.min(limit, 5000),
+      skip: offset,
       include: {
         usuario: {
           select: {

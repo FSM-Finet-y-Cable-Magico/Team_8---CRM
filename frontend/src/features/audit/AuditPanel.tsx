@@ -1,4 +1,5 @@
-import type { AuditLog } from '../../api';
+import { useEffect, useState } from 'react';
+import { api, apiErrorMessage, type AuditLog } from '../../api';
 import { formatDateTime } from '../../lib/dates';
 
 const actionLabels = new Map([
@@ -105,17 +106,47 @@ function AuditChanges({ previous, current }: { previous: unknown; current: unkno
     <td key={side}>
       {fields.some(field => field[side] !== undefined)
         ? fields.map(field => field[side] === undefined ? null : (
-          <div key={field.key}><strong>{field.label}</strong>{' '}{field[side]}</div>
+          <div key={field.key}>{field.label}: {field[side]}</div>
         ))
         : '—'}
     </td>
   ))}</>;
 }
 
-export function AuditPanel({ audit }: { audit: AuditLog[] }) {
+export function AuditPanel() {
+  const [audit, setAudit] = useState<AuditLog[]>([]);
+  const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const validPeriod = !dateFrom || !dateTo || dateFrom <= dateTo;
+
+  useEffect(() => {
+    if (!validPeriod) return;
+    const controller = new AbortController();
+    setAudit([]);
+    setLoading(true);
+    const timer = window.setTimeout(() => {
+      void api.get<AuditLog[]>('/audit', { params: { limit: 100, offset, search, dateFrom, dateTo }, signal: controller.signal })
+        .then(({ data }) => { if (!controller.signal.aborted) { setAudit(data); setError(''); } })
+        .catch(err => { if (!controller.signal.aborted) setError(apiErrorMessage(err)); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, 250);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [search, dateFrom, dateTo, offset, validPeriod]);
+
   return (
     <section className="audit-panel">
       <h2>Auditoría</h2>
+      <div className="audit-filters">
+        <label>Buscar<input type="search" value={search} onChange={event => { setSearch(event.target.value); setOffset(0); }} placeholder="Acción, registro o usuario" /></label>
+        <label>Desde<input type="date" value={dateFrom} max={dateTo || undefined} onChange={event => { setDateFrom(event.target.value); setOffset(0); }} /></label>
+        <label>Hasta<input type="date" value={dateTo} min={dateFrom || undefined} onChange={event => { setDateTo(event.target.value); setOffset(0); }} /></label>
+      </div>
+      {!validPeriod && <p role="alert">La fecha inicial debe ser anterior a la fecha final.</p>}
+      {error && <p role="alert">{error}</p>}
       <div className="table-wrap">
         <table>
           <thead>
@@ -144,7 +175,12 @@ export function AuditPanel({ audit }: { audit: AuditLog[] }) {
           </tbody>
         </table>
       </div>
-      {!audit.length && <p className="empty-state">No hay registros de auditoría.</p>}
+      {!loading && !error && !audit.length && <p className="empty-state">No hay registros de auditoría.</p>}
+      <div className="audit-pages">
+        <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - 100))}>Anterior</button>
+        <span>Página {Math.floor(offset / 100) + 1}</span>
+        <button type="button" disabled={audit.length < 100 || loading} onClick={() => setOffset(offset + 100)}>Siguiente</button>
+      </div>
     </section>
   );
 }

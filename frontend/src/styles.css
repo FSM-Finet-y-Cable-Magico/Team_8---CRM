@@ -1112,6 +1112,31 @@ th {
   margin: 0;
 }
 
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.audit-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: min(100%, 180px);
+}
+
+.audit-filters input {
+  width: 100%;
+}
+
+.audit-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+
 .import-panel {
   width: min(520px, 100%);
   display: grid;

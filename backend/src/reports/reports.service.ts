@@ -9,7 +9,7 @@ import { CommercialControlBookService, CONTROL_BOOK_REPORT_COLUMNS } from '../co
 import { ControlBookQueryDto } from '../commercial/commercial.dto';
 
 type ReportFormat = 'csv' | 'xlsx';
-type ReportType = 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales';
+type ReportType = 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales' | 'auditoria';
 type ReportRow = Record<string, unknown>;
 type ReportTable = { name: string; rows: ReportRow[] };
 
@@ -28,10 +28,28 @@ export class ReportsService {
     scope = 'consolidado',
     dateFrom?: string,
     dateTo?: string,
+    search?: string,
   ) {
     if (!['csv', 'xlsx'].includes(format)) throw new BadRequestException('Formato de reporte no soportado');
     const period = this.reportPeriod(dateFrom, dateTo);
-    const tables = type === 'libro-control' || type === 'cobranza'
+    if (type === 'auditoria' && scope !== 'consolidado') throw new BadRequestException('La auditoría incluye todas las empresas');
+    if (search && search.length > 120) throw new BadRequestException('Búsqueda demasiado larga');
+    const auditRows = [];
+    if (type === 'auditoria') {
+      for (let offset = 0; ; offset += 200) {
+        const page = await this.auditService.list(200, search?.trim(), dateFrom, dateTo, offset);
+        auditRows.push(...page);
+        if (page.length < 200) break;
+      }
+    }
+    const tables = type === 'auditoria'
+      ? [{ name: 'Auditoría', rows: auditRows.map(row => ({
+        Fecha: row.fechaHora?.toISOString() ?? '', Acción: row.accion, Registro: row.entidadAfectada,
+        'ID registro': row.idEntidadAfectada, Usuario: row.usuario?.nombreCompleto ?? row.usuario?.email ?? '',
+        'Valor anterior': row.valorAnterior == null ? '' : JSON.stringify(row.valorAnterior),
+        'Valor nuevo': row.valorNuevo == null ? '' : JSON.stringify(row.valorNuevo),
+      })) }]
+      : type === 'libro-control' || type === 'cobranza'
       ? await this.bookTables(currentUser, scope, dateFrom, dateTo)
       : type === 'inventario' ? await this.inventoryTables(currentUser, scope, period)
         : [{ name: type, rows: await this.rows(type, currentUser, scope, period) }];

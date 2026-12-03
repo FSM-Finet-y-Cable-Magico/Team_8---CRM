@@ -13,6 +13,7 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
   const [busy, setBusy] = useState(false);
   const { from: dateFrom, to: dateTo } = period;
   const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
   const today = dateInputValue(new Date());
 
   useEffect(() => {
@@ -21,7 +22,7 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
 
   async function exportReport() {
     if (busy) return;
-    if (!companyId) {
+    if (!companyId && type !== 'auditoria') {
       setStatus('Selecciona la empresa incluida en el reporte.');
       return;
     }
@@ -48,7 +49,8 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
         params: {
           type,
           format,
-          scope: companyId,
+          scope: type === 'auditoria' ? 'consolidado' : companyId,
+          ...(type === 'auditoria' ? { search } : {}),
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
         },
@@ -87,6 +89,7 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
               <option value="prospectos">Prospectos</option>
               <option value="tickets">Tickets</option>
               <option value="inventario">Inventario</option>
+              <option value="auditoria">Auditoría</option>
             </select>
           </label>
           <label>
@@ -97,10 +100,11 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
             </select>
           </label>
           <ReportPeriodPicker value={period} onChange={setPeriod} min={reportMinimumDate} max={today} />
+          {type === 'auditoria' && <label>Buscar<input type="search" value={search} maxLength={120} onChange={event => setSearch(event.target.value)} placeholder="Acción, registro o usuario" /></label>}
           <label>
             Empresa
-            <select
-              value={companyId}
+            <select disabled={type === 'auditoria'}
+              value={type === 'auditoria' ? 'consolidado' : companyId}
               onChange={(event) => setCompanyId(event.target.value)}
             >
               <option value="consolidado">Todas las empresas</option>

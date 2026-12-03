@@ -17,14 +17,15 @@ export class ReportsController {
   @Roles(...ACCESS_ROLES.ADMIN_ONLY)
   async export(
     @CurrentUser() user: AuthUser,
-    @Query('type') type: 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales',
+    @Query('type') type: 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales' | 'auditoria',
     @Query('format') format: 'csv' | 'xlsx' = 'csv',
     @Query('scope') scope = 'consolidado',
     @Res() response: Response,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
+    @Query('search') search?: string,
   ) {
-    const report = await this.reportsService.export(type, format, user, scope, dateFrom, dateTo);
+    const report = await this.reportsService.export(type, format, user, scope, dateFrom, dateTo, search);
 
     response.setHeader('Content-Type', report.contentType);
     response.setHeader('Content-Disposition', `attachment; filename="${report.filename}"`);
