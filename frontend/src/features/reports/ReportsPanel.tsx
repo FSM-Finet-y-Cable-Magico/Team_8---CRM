@@ -87,6 +87,7 @@ export function ReportsPanel({ companies, initialScope }: { companies: Company[]
               <option value="prospectos">Prospectos</option>
               <option value="tickets">Tickets</option>
               <option value="inventario">Inventario</option>
+              <option value="auditoria">Auditoría</option>
             </select>
           </label>
           <label>

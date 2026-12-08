@@ -14,6 +14,19 @@ describe('ReportsService', () => {
     roles: ['Administrador'],
   };
 
+  it('exporta auditoría de la empresa seleccionada con el nombre del registro', async () => {
+    const audit = { list: jest.fn().mockResolvedValue([
+      { idLog: '1', fechaHora: new Date('2026-05-10T12:00:00Z'), accion: 'CREAR_PROSPECTO', entidadAfectada: 'prospecto', idEntidadAfectada: 10, nombreRegistro: 'Jean Marco', valorNuevo: { idEmpresa: 2 }, valorAnterior: null, usuario: null },
+      { idLog: '2', fechaHora: new Date('2026-05-10T12:00:00Z'), accion: 'CREAR_PROSPECTO', entidadAfectada: 'prospecto', idEntidadAfectada: 11, nombreRegistro: 'Otro prospecto', valorNuevo: { idEmpresa: 1 }, valorAnterior: null, usuario: null },
+    ]), record: jest.fn() };
+    const prisma = { prospecto: { findMany: jest.fn().mockResolvedValue([{ idProspecto: 10 }]) } };
+    const service = new ReportsService(prisma as never, audit as never);
+    const report = await service.export('auditoria', 'csv', admin, '2', '2026-05-01', '2026-05-31');
+    expect(report.buffer.toString('utf8')).toContain('Jean Marco');
+    expect(report.buffer.toString('utf8')).not.toContain('Otro prospecto');
+    expect(audit.list).toHaveBeenCalledWith(200, '', '2026-05-01', '2026-05-31', 0);
+  });
+
   it('exporta el libro completo y limita gestiones y pagos al período', async () => {
     const prisma = { empresa: { findMany: jest.fn().mockResolvedValue([{ idEmpresa: 2, nombre: 'Empresa QA' }]) } };
     const book = {

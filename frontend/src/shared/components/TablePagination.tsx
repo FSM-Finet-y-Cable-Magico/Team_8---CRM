@@ -4,11 +4,13 @@ export function TablePagination({
   currentPage,
   totalItems,
   pageSize = 20,
+  maxVisiblePages,
   onPageChange,
 }: {
   currentPage: number;
   totalItems: number;
   pageSize?: number;
+  maxVisiblePages?: number;
   onPageChange: (page: number) => void;
 }) {
   const pageCount = Math.ceil(totalItems / pageSize);
@@ -18,7 +20,9 @@ export function TablePagination({
   }
 
   const page = Math.min(Math.max(currentPage, 1), pageCount);
-  const pages = Array.from({ length: pageCount }, (_, index) => index + 1);
+  const visible = Math.min(maxVisiblePages ?? pageCount, pageCount);
+  const first = Math.max(1, Math.min(page - Math.floor(visible / 2), pageCount - visible + 1));
+  const pages = Array.from({ length: visible }, (_, index) => first + index);
 
   return (
     <nav className="table-pagination" aria-label="Paginación de resultados">
