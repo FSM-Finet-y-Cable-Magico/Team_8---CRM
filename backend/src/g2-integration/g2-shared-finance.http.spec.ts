@@ -90,6 +90,8 @@ async function setup(primary = 1, shared = true) {
     servicioContratado: { updateMany: jest.fn(async ({ where, data }) => update(state.services, where, data)) },
     convenioPago: empty(), prorrogaPago: empty(), cargoAdicional: empty(), cambioCondicionPago: empty(), eventoGestionComercial: empty(),
     logNotificacion: empty(), servicioRetiroSolicitud: empty(),
+    logAuditoria: { findFirst: jest.fn(async ({ where }) => state.audits.find(entry => matches(entry, where)) ?? null) },
+    operacionImputacionCuota: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   let tail = Promise.resolve();
   let failCommit = 0;
@@ -108,7 +110,7 @@ async function setup(primary = 1, shared = true) {
     } catch (error) { Object.assign(state, backup); throw error; }
     finally { release(); }
   }) };
-  const audit = { record: jest.fn(async (entry: any) => { state.audits.push(entry); }) };
+  const audit = { record: jest.fn(async (entry: any) => { state.audits.push(entry); return { idLog: BigInt(state.audits.length) }; }) };
   const issuer = {
     enqueuePayment: jest.fn(async (_tx: any, payment: any) => { state.jobs.push(payment); }),
     processPayment: jest.fn().mockResolvedValue({ state: 'PENDIENTE' }),

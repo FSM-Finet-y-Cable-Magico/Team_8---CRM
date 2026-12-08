@@ -1,8 +1,8 @@
 {
-  "contractHash": "7ae174fa5ed14952664d1173f468562c59bba9c4de8364471c9b683d969f7cb2",
+  "contractHash": "745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a",
   "modeledTables": 63,
   "summary": {
-    "MATCH": 935,
+    "MATCH": 939,
     "COLUMN_GLOBAL_ONLY": 35,
     "OWNER_EXTERNAL": 325,
     "INDEX_MISMATCH": 53,
@@ -260,6 +260,48 @@
     },
     {
       "table": "usuario",
+      "column": "acceso_pendiente",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "boolean",
+        "nullable": false
+      },
+      "global": {
+        "type": "boolean",
+        "nullable": false
+      }
+    },
+    {
+      "table": "usuario",
+      "column": "enlace_acceso_hash",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "varchar(64)",
+        "nullable": true
+      },
+      "global": {
+        "type": "varchar(64)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "usuario",
+      "column": "enlace_acceso_vence",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "timestamptz",
+        "nullable": true
+      },
+      "global": {
+        "type": "timestamptz",
+        "nullable": true
+      }
+    },
+    {
+      "table": "usuario",
       "column": "PRIMARY KEY",
       "owner": "COMPARTIDO",
       "status": "MATCH",
@@ -305,6 +347,19 @@
       "prisma": {
         "columns": [
           "email"
+        ],
+        "unique": true
+      },
+      "global": null
+    },
+    {
+      "table": "usuario",
+      "column": "INDEX:enlace_acceso_hash",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "columns": [
+          "enlace_acceso_hash"
         ],
         "unique": true
       },

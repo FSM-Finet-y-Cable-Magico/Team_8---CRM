@@ -8,7 +8,6 @@ import { StatusBadge, ToastNotice } from '../../shared/components';
 import { useTransientMessage } from '../../shared/hooks/useTransientMessage';
 import { TicketManagementModal } from './TicketManagementModal';
 import { isTerminationTicketCategory, manualTicketCategories, ticketAttentionAvailability, ticketMatchesSearch } from './ticket-presentation';
-import { contactDateTimeInput, contactDateTimeISO } from '../commercial/control-book-contact-time';
 
 const TERMINATION_CHANNELS = [['TELEFONO', 'Teléfono'], ['PRESENCIAL', 'Presencial'], ['CORREO', 'Correo'], ['WHATSAPP', 'WhatsApp'], ['PORTAL', 'Portal de clientes'], ['OTRO', 'Otro']] as const;
 type TerminationResult = { repetido: boolean; ticket: { idTicket: number; codigoSeguimiento: string | null } | null; retiroTecnico: string; despacho?: { idOtG3: number | null } | null; despachoPendiente?: string };
@@ -39,8 +38,8 @@ export function TicketsPanel({
   const lookupRevision = useRef(0);
   const [managementOpen, setManagementOpen] = useState(false);
   const [query, setQuery] = useState('');
-  // FINET 13-11-2026: «Término de servicio» registers the customer's requirement (identity, date/time, evidence).
-  const [termination, setTermination] = useState({ canal: 'TELEFONO', solicitante: 'TITULAR', requerimientoEn: contactDateTimeInput(), evidencia: '', identidad: false });
+  const [termination, setTermination] = useState({ canal: 'TELEFONO', solicitante: 'TITULAR' });
+  const { message: terminationNotice, showMessage: showTerminationNotice, clearMessage: clearTerminationNotice } = useTransientMessage(5000);
   const [terminating, setTerminating] = useState(false);
 
   const visibleTickets = tickets.filter(ticket => ticketMatchesSearch(ticket, query));
@@ -57,27 +56,21 @@ export function TicketsPanel({
   const attentionCatalog = ticketAttentionAvailability(categories);
   const selectedCategory = attentionCategories.find(category => String(category.idCategoria) === createForm.idCategoria);
   const terminationSelected = Boolean(selectedCategory && isTerminationTicketCategory(selectedCategory));
-  const terminationCategory = attentionCategories.find(isTerminationTicketCategory);
 
   /** Voluntary request: both commercial termination and return to Prospects wait for approved withdrawal. */
   async function registerTermination(rut: string) {
     if (terminating) return;
     if (!createForm.idServicio) { setStatus('Selecciona el servicio que el titular pide terminar.'); return; }
-    const requerimientoEn = contactDateTimeISO(termination.requerimientoEn);
-    if (!requerimientoEn) { setStatus('Indica la fecha y hora del requerimiento.'); return; }
-    if (termination.evidencia.trim().length < 5) { setStatus('Registra la evidencia del requerimiento (grabación, correo, folio u otro respaldo).'); return; }
-    if (!termination.identidad) { setStatus('Confirma que verificaste la identidad y autorización del solicitante.'); return; }
+    setStatus('');
+    clearTerminationNotice();
+    clearMessage();
     setTerminating(true);
     try {
       const { data } = await api.post<TerminationResult>('/service-withdrawals/voluntary', {
-        rut, idServicio: Number(createForm.idServicio), canal: termination.canal, solicitante: termination.solicitante, requerimientoEn,
-        evidencia: termination.evidencia.trim(), descripcion: createForm.descripcion.trim(), confirmacionIdentidad: true,
+        rut, idServicio: Number(createForm.idServicio), canal: termination.canal, solicitante: termination.solicitante,
+        prioridad: createForm.prioridad, descripcion: createForm.descripcion.trim(),
       });
-      const ticket = data.ticket ? data.ticket.codigoSeguimiento ?? `#${data.ticket.idTicket}` : '';
-      const technical = data.retiroTecnico === 'DATOS_INCOMPLETOS' ? 'El retiro de equipos queda pendiente: faltan datos de dirección o identificación.'
-        : data.despacho?.idOtG3 ? `Orden de retiro N° ${data.despacho.idOtG3} creada.` : 'El retiro de equipos queda pendiente de envío.';
-      setStatus(data.repetido ? `La solicitud ya estaba registrada (ticket ${ticket}).` : `Baja voluntaria solicitada (ticket ${ticket}). ${technical} El servicio y el retorno a Prospectos esperan el cierre aprobado de la orden de retiro. La deuda existente se conserva.`);
-      setTermination(current => ({ ...current, evidencia: '', identidad: false }));
+      showTerminationNotice(`${data.repetido ? 'Solicitud ya registrada.' : 'Solicitud registrada.'} El cliente volverá a Prospectos al aprobarse el retiro.`);
       onChanged();
     } catch (err) {
       setStatus(apiErrorMessage(err));
@@ -227,7 +220,6 @@ export function TicketsPanel({
             ))}
           </select>
         </label>
-        {!terminationCategory && <small id="termination-catalog-status">La categoría «Baja voluntaria del servicio» estará disponible cuando se habilite «Término de servicio» en el catálogo de atención.</small>}
         {terminationSelected && <>
           <label>
             Canal del requerimiento
@@ -236,24 +228,12 @@ export function TicketsPanel({
             </select>
           </label>
           <label>
-            Fecha y hora del requerimiento
-            <input type="datetime-local" required value={termination.requerimientoEn} onChange={(event) => setTermination({ ...termination, requerimientoEn: event.target.value })} />
-          </label>
-          <label>
             Solicitante
             <select value={termination.solicitante} onChange={(event) => setTermination({ ...termination, solicitante: event.target.value })}>
               <option value="TITULAR">Titular del servicio</option>
               <option value="REPRESENTANTE">Representante autorizado</option>
             </select>
           </label>
-          <label>
-            Evidencia del requerimiento
-            <input required maxLength={500} value={termination.evidencia} onChange={(event) => setTermination({ ...termination, evidencia: event.target.value })} placeholder="N° de grabación, correo recibido, folio u otro respaldo" />
-          </label>
-          <label>
-            <span><input type="checkbox" checked={termination.identidad} onChange={(event) => setTermination({ ...termination, identidad: event.target.checked })} /> Verifiqué la identidad del titular (o la autorización del representante).</span>
-          </label>
-          <p className="inline-status">La baja y el retorno a Prospectos se aplicarán cuando se apruebe el cierre de la orden de retiro. La deuda existente se conserva.</p>
         </>}
         <label>
           Prioridad
@@ -337,6 +317,7 @@ export function TicketsPanel({
         />}
       </section>
       </div>
+      {terminationNotice && <ToastNotice message={terminationNotice} onDismiss={clearTerminationNotice} />}
       <ToastNotice message={customerLookupMessage} tone={lookupTone} onDismiss={clearMessage} />
     </section>
   );

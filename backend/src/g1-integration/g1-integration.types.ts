@@ -39,6 +39,21 @@ export type G1PhysicalWarranty = {
   [key: string]: unknown;
 };
 
+/** G1 consultarStock: serial units in warehouse / assigned to technicians;
+ * consumables are amounts in unidad_medida, never a count of serialized units. */
+export type G1Stock = {
+  id_tipo_equipo: number;
+  id_empresa: number;
+  nombre?: string | null;
+  categoria?: string | null;
+  unidad_medida?: string | null;
+  requiere_serie_individual?: boolean | null;
+  disponible?: number | null;
+  reservado?: number | null;
+  total?: number | null;
+  [key: string]: unknown;
+};
+
 export type G1Unit = {
   id_unidad?: number;
   numero_serie: string;
@@ -87,6 +102,7 @@ export type G1ClientResult<T> = {
 
 export interface G1InventoryClient {
   configured(): boolean;
+  getStock(input: { idEmpresa: number; idTipoEquipo?: number; categoria?: string }): Promise<G1ClientResult<G1Stock[]>>;
   getEquipmentTypes(input: {
     idEmpresa: number;
     categoria?: string;

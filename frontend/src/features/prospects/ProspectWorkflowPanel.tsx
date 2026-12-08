@@ -75,7 +75,7 @@ export function ProspectWorkflowPanel({
   const address = editingProspect ? fullAddress(prospectForm) : originalAddress;
   const addressKey = address.toLocaleLowerCase('es-CL');
   const originalKey = originalAddress.toLocaleLowerCase('es-CL');
-  const location = located && located.address === addressKey ? located.point
+  const location = editingProspect && located && located.address === addressKey ? located.point
     : addressKey === originalKey && currentProspect.latitud != null && currentProspect.longitud != null
       ? { latitud: currentProspect.latitud, longitud: currentProspect.longitud } : null;
   const region = findChileRegion(prospectForm.region);
@@ -122,9 +122,7 @@ export function ProspectWorkflowPanel({
   const canEditProspect = permissions.createProspects && !requiresReview && !hasCommercialRelations && !reactivating
     && (FEASIBILITY_STAGES.includes(currentStatus) || currentStatus === 'Cotizacion Enviada' || currentStatus === 'Perdido');
   const hasSavedLocation = location !== null && currentProspect.latitud === location.latitud && currentProspect.longitud === location.longitud;
-  // A stored status (even 'Factible') without coordinates is not a confirmed location: the user must be able to mark it
-  // manually, since automatic geocoding may be disabled or unavailable. A saved point is only changed through "Editar".
-  const manualLocation = canEditProspect && (editingProspect || (!isQuoted && (currentProspect.latitud == null || currentProspect.longitud == null)));
+  const editingLocation = canEditProspect && editingProspect && !savingProspect;
   const commercialReady = Boolean(coverage?.coberturaComercial && isFactible && hasSavedLocation && !checkingCoverage
     && !locatingAddress && !coverageSyncError && !isWorkflowLocked && !editingProspect && !savingProspect);
   const planOptions = plans.filter((plan) =>
@@ -157,21 +155,20 @@ export function ProspectWorkflowPanel({
 
   useEffect(() => {
     setCoverageSyncError(false);
-    if (!canVerify || !coverage || !location || isWorkflowLocked || isQuoted || editingProspect) { setCheckingCoverage(false); return; }
-    if (!hasSavedLocation && !canEditProspect) { setCheckingCoverage(false); setCoverageSyncError(true); return; }
+    if (!canVerify || !coverage || !location || !hasSavedLocation || isWorkflowLocked || isQuoted || editingProspect) {
+      setCheckingCoverage(false);
+      return;
+    }
     const nextStatus = coverage.coberturaComercial ? 'Factible' : 'No Factible';
     const zoneId = coverage.microzona?.idZonaPago ?? coverage.zona?.idZonaPago ?? null;
-    if (hasSavedLocation && currentStatus === nextStatus && (currentProspect.idZonaPago ?? null) === zoneId) {
+    if (currentStatus === nextStatus && (currentProspect.idZonaPago ?? null) === zoneId) {
       setCheckingCoverage(false); return;
     }
     const controller = new AbortController();
     setCheckingCoverage(true);
     // Persist only changed feasibility/location; opening or polling a modal must not create repeated checks in the history.
     const timer = window.setTimeout(() => {
-      const persistCoverage = hasSavedLocation
-        ? api.post(`/prospects/${prospect.idProspecto}/feasibility/tomodat`, location, { signal: controller.signal })
-        : api.patch(`/prospects/${prospect.idProspecto}/location`, { ubicacion: location }, { signal: controller.signal });
-      void persistCoverage
+      void api.post(`/prospects/${prospect.idProspecto}/feasibility/tomodat`, location, { signal: controller.signal })
         .then(result => {
           if (controller.signal.aborted || !result) return;
           const { data } = result;
@@ -184,7 +181,7 @@ export function ProspectWorkflowPanel({
         .finally(() => { if (!controller.signal.aborted) setCheckingCoverage(false); });
     }, 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [prospect, coverage, location?.latitud, location?.longitud, canVerify, canEditProspect, isWorkflowLocked, isQuoted, editingProspect, hasSavedLocation, currentStatus, currentProspect.idZonaPago]);
+  }, [prospect, coverage, location?.latitud, location?.longitud, canVerify, isWorkflowLocked, isQuoted, editingProspect, hasSavedLocation, currentStatus, currentProspect.idZonaPago]);
 
   async function approveG2Review() {
     if (reviewPending.current || !permissions.createProspects || !currentProspect.revisionOrigenG2Disponible || !originConfirmed) return;
@@ -465,7 +462,7 @@ export function ProspectWorkflowPanel({
       {requiresReview && <section className="prospect-action-card" aria-label="Revisión comercial">
         <p>Este registro requiere revisión comercial y no se habilita automáticamente por su estado histórico.</p>
         {permissions.createProspects && currentProspect.revisionOrigenG2Disponible && <div className="stack">
-          <p>Existen auditorías originales de solicitud y privacidad del portal de clientes. Comprueba la empresa antes de aprobar. Esta acción no acredita factibilidad ni crea contratos o clientes.</p>
+          <p>Verifica que la solicitud del portal corresponda a esta empresa antes de aprobarla. La cobertura, la contratación y el alta del cliente se revisan por separado.</p>
           <label><input type="checkbox" checked={originConfirmed} onChange={event => setOriginConfirmed(event.target.checked)} disabled={reviewing} />Confirmo que verifiqué el origen en el portal de clientes y la empresa de esta solicitud</label>
           <button type="button" disabled={reviewing || !originConfirmed} onClick={() => void approveG2Review()}>Aprobar revisión del portal</button>
         </div>}
@@ -491,16 +488,17 @@ export function ProspectWorkflowPanel({
             <CoveragePicker
               key={`${prospect.idProspecto}-${coverageCycle}`}
               presentation="summary"
-              showAddressRetry={canEditProspect}
-              allowManualLocation={manualLocation}
+              scrollWheelZoom
+              showAddressRetry={editingLocation}
+              allowManualLocation={editingLocation && currentStatus !== 'No Factible'}
               idEmpresa={prospect.empresa.idEmpresa}
               direccion={address}
               value={location}
               onChange={point => setLocated(point ? { address: addressKey, point } : null)}
               onBusyChange={setLocatingAddress}
               onResult={setCoverage}
-              autoGeocode={Boolean(canEditProspect && address && (!editingProspect || confirmedAddress === addressKey))}
-              disabled={!canEditProspect || savingProspect}
+              autoGeocode={editingLocation && address !== '' && (addressKey === originalKey || confirmedAddress === addressKey)}
+              disabled={!editingLocation}
             />
             {checkingCoverage && <p className="muted" role="status">Actualizando estado del prospecto…</p>}
           </section>

@@ -228,6 +228,7 @@ textarea {
   color: #566c62; font-size: inherit; font-weight: 500; text-transform: none; pointer-events: none;
 }
 .chilean-phone-input > input { padding-left: 58px; }
+.section-read-error { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; font-size: .8rem; color: #64786e; }
 .customer-profile-edit .chilean-phone-input > input { padding-left: 53px; }
 .customer-profile-edit .chilean-phone-input > .chilean-phone-prefix { width: 43px; font-size: .8rem; border-radius: 4px 0 0 4px; }
 
@@ -1110,6 +1111,25 @@ th {
 .audit-panel > h2 {
   margin: 0;
 }
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.audit-filters label {
+  display: grid;
+  gap: 4px;
+  min-width: min(100%, 180px);
+}
+
+.audit-filters input {
+  width: 100%;
+}
+
+.audit-panel .table-pagination { justify-content: center; margin-top: 12px; }
 
 .import-panel {
   width: min(520px, 100%);

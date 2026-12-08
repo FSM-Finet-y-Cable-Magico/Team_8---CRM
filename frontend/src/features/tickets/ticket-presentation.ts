@@ -99,7 +99,19 @@ export function isCompletedTicketWorkOrder(estado: unknown) {
 export function ticketReportedProblem(ticket: Ticket) {
   const source = (ticket.descripcion ?? '').replace(/\r\n/g, '\n');
   const marker = /^(?:\[Observacion tecnica - [^\]\n]+\]\n|Diagnostico tecnico:\n|Comentario: ?)/m;
-  return source.slice(0, marker.exec(source)?.index ?? source.length).trim();
+  const report = source.slice(0, marker.exec(source)?.index ?? source.length).trim();
+  const channels: Record<string, string> = { TELEFONO: 'teléfono', PRESENCIAL: 'atención presencial', CORREO: 'correo',
+    WHATSAPP: 'WhatsApp', PORTAL: 'portal de clientes', OTRO: 'otro canal' };
+  const dateTime = new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit',
+    year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  return report.replace(
+    /^(Término de servicio solicitado por (?:el titular|un representante autorizado) vía )([A-Z]+) el (\d{4}-\d{2}-\d{2}T[\d:.]+Z)(\..*)$/gm,
+    (line, prefix: string, channel: string, timestamp: string, suffix: string) => {
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return line;
+      return `${prefix}${channels[channel] ?? channel} el ${dateTime.format(date)}${suffix}`;
+    },
+  );
 }
 
 export function ticketErrorMessage(message: string) {

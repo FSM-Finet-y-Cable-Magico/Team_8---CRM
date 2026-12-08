@@ -27,6 +27,8 @@ export function ProspectsPanel({
   prospects: reloadedProspects,
   scope,
   loading,
+  loadError,
+  onReload,
   plans,
   writeCompanyId,
   permissions,
@@ -38,6 +40,8 @@ export function ProspectsPanel({
   /** When provided, the list is searched and paginated by the backend (includes lost prospects). */
   scope?: string;
   loading: boolean;
+  loadError: string;
+  onReload: () => void;
   plans: Plan[];
   writeCompanyId: number;
   permissions: DashboardPermissions;
@@ -87,6 +91,7 @@ export function ProspectsPanel({
   const [appliedQuery, setAppliedQuery] = useState('');
   const [remote, setRemote] = useState<ProspectSearchResult | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteError, setRemoteError] = useState('');
   const searchRequest = useRef(0);
   const serverSide = scope !== undefined;
   const pageSize = PROSPECT_PAGE_SIZE;
@@ -103,6 +108,7 @@ export function ProspectsPanel({
     const request = ++searchRequest.current;
     const controller = new AbortController();
     setRemoteLoading(true);
+    setRemoteError('');
     const params: Record<string, string | number | boolean> = { paginated: true, scope: scope as string, page, pageSize };
     if (appliedQuery) params.q = appliedQuery;
     if (filters.estado) params.estado = filters.estado;
@@ -111,7 +117,7 @@ export function ProspectsPanel({
     if (filters.hasta) params.hasta = filters.hasta;
     api.get<ProspectSearchResult>('/prospects', { params, timeout: 15000, signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted && request === searchRequest.current) setRemote(data); })
-      .catch(() => { if (!controller.signal.aborted && request === searchRequest.current) setRemote(null); })
+      .catch(err => { if (!controller.signal.aborted && request === searchRequest.current) setRemoteError(apiErrorMessage(err)); })
       .finally(() => { if (!controller.signal.aborted && request === searchRequest.current) setRemoteLoading(false); });
     return () => controller.abort();
     // reloadedProspects changes identity whenever the parent reloads after a mutation.
@@ -129,6 +135,7 @@ export function ProspectsPanel({
   const visibleProspects = serverSide ? prospects : localMatches.slice((page - 1) * pageSize, page * pageSize);
   const totalProspects = serverSide ? remote?.total ?? 0 : localMatches.length;
   const listLoading = serverSide ? remoteLoading && !remote : loading;
+  const listError = serverSide ? remoteError : loadError;
   const hasFilters = Object.values(filters).some(Boolean);
   const selectedProspect = prospects.find((prospect) => prospect.idProspecto === selectedId) ?? null;
 
@@ -307,6 +314,12 @@ export function ProspectsPanel({
       )}
 
       <section className="prospects-list-section">
+        {listError && (
+          <div role="alert" className="inline-status">
+            <p>{listError}</p>
+            <button type="button" className="secondary compact" onClick={onReload}>Reintentar</button>
+          </div>
+        )}
         <div className="table-wrap" aria-busy={listLoading}>
           <table className="responsive-records-table">
             <thead>
@@ -322,10 +335,10 @@ export function ProspectsPanel({
             </thead>
             <tbody>
               {listLoading && <tr><td colSpan={7} role="status">Cargando prospectos…</td></tr>}
-              {!listLoading && visibleProspects.length === 0 && (
+              {!listLoading && !listError && visibleProspects.length === 0 && (
                 <tr><td colSpan={7} className="empty-state">{hasFilters ? 'Ningún prospecto coincide con la búsqueda o los filtros.' : 'No hay prospectos pendientes de gestión para la empresa seleccionada.'}</td></tr>
               )}
-              {!listLoading && visibleProspects.map((prospect) => (
+              {!listLoading && !listError && visibleProspects.map((prospect) => (
                 <tr key={prospect.idProspecto}>
                   <td data-label="RUT">{formatRutForDisplay(prospect.rut)}</td>
                   <td data-label="Nombre">{prospect.nombreCompleto}</td>

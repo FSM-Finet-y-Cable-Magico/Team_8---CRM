@@ -9,7 +9,7 @@ import { CommercialControlBookService, CONTROL_BOOK_REPORT_COLUMNS } from '../co
 import { ControlBookQueryDto } from '../commercial/commercial.dto';
 
 type ReportFormat = 'csv' | 'xlsx';
-type ReportType = 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales';
+type ReportType = 'clientes' | 'prospectos' | 'tickets' | 'inventario' | 'libro-control' | 'cobranza' | 'materiales' | 'auditoria';
 type ReportRow = Record<string, unknown>;
 type ReportTable = { name: string; rows: ReportRow[] };
 
@@ -31,7 +31,25 @@ export class ReportsService {
   ) {
     if (!['csv', 'xlsx'].includes(format)) throw new BadRequestException('Formato de reporte no soportado');
     const period = this.reportPeriod(dateFrom, dateTo);
-    const tables = type === 'libro-control' || type === 'cobranza'
+    let auditRows: Awaited<ReturnType<AuditService['list']>> = [];
+    if (type === 'auditoria') {
+      const companyScope = this.companyScope(currentUser, scope);
+      const companyId = 'idEmpresa' in companyScope ? companyScope.idEmpresa : undefined;
+      for (let offset = 0; ; offset += 200) {
+        const page = await this.auditService.list(200, '', dateFrom, dateTo, offset);
+        auditRows.push(...page);
+        if (page.length < 200) break;
+      }
+      if (companyId) auditRows = await this.auditRowsForCompany(auditRows, companyId);
+    }
+    const tables = type === 'auditoria'
+      ? [{ name: 'Auditoría', rows: auditRows.map(row => ({
+        Fecha: row.fechaHora?.toISOString() ?? '', Acción: row.accion, Registro: row.nombreRegistro ?? row.entidadAfectada,
+        'ID registro': row.idEntidadAfectada, Usuario: row.usuario?.nombreCompleto ?? row.usuario?.email ?? '',
+        'Valor anterior': row.valorAnterior == null ? '' : JSON.stringify(row.valorAnterior),
+        'Valor nuevo': row.valorNuevo == null ? '' : JSON.stringify(row.valorNuevo),
+      })) }]
+      : type === 'libro-control' || type === 'cobranza'
       ? await this.bookTables(currentUser, scope, dateFrom, dateTo)
       : type === 'inventario' ? await this.inventoryTables(currentUser, scope, period)
         : [{ name: type, rows: await this.rows(type, currentUser, scope, period) }];
@@ -53,6 +71,34 @@ export class ReportsService {
           : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       filename: `reporte-${type}.${format}`,
     };
+  }
+
+  private async auditRowsForCompany(rows: Awaited<ReturnType<AuditService['list']>>, idEmpresa: number) {
+    const ids = (entity: string) => [...new Set(rows.filter(row => row.entidadAfectada === entity && row.idEntidadAfectada != null).map(row => row.idEntidadAfectada!))];
+    const matches = new Set<string>();
+    const collect = async (entity: string, query: Promise<number[]>) => {
+      (await query).forEach(id => matches.add(`${entity}:${id}`));
+    };
+    const jobs: Promise<void>[] = [];
+    if (ids('usuario').length) jobs.push(collect('usuario', this.prisma.usuario.findMany({ where: { idUsuario: { in: ids('usuario') }, idEmpresa }, select: { idUsuario: true } }).then(found => found.map(row => row.idUsuario))));
+    if (ids('prospecto').length) jobs.push(collect('prospecto', this.prisma.prospecto.findMany({ where: { idProspecto: { in: ids('prospecto') }, idEmpresa }, select: { idProspecto: true } }).then(found => found.map(row => row.idProspecto))));
+    if (ids('cliente').length) jobs.push(collect('cliente', this.prisma.cliente.findMany({ where: { idCliente: { in: ids('cliente') }, idEmpresa }, select: { idCliente: true } }).then(found => found.map(row => row.idCliente))));
+    if (ids('ticket').length) jobs.push(collect('ticket', this.prisma.ticket.findMany({ where: { idTicket: { in: ids('ticket') }, idEmpresa }, select: { idTicket: true } }).then(found => found.map(row => row.idTicket))));
+    if (ids('zona_pago').length) jobs.push(collect('zona_pago', this.prisma.zonaPago.findMany({ where: { idZonaPago: { in: ids('zona_pago') }, idEmpresa }, select: { idZonaPago: true } }).then(found => found.map(row => row.idZonaPago))));
+    if (ids('plan').length) jobs.push(collect('plan', this.prisma.plan.findMany({ where: { idPlan: { in: ids('plan') }, idEmpresa }, select: { idPlan: true } }).then(found => found.map(row => row.idPlan))));
+    if (ids('contrato').length) jobs.push(collect('contrato', this.prisma.contrato.findMany({ where: { idContrato: { in: ids('contrato') }, idEmpresa }, select: { idContrato: true } }).then(found => found.map(row => row.idContrato))));
+    if (ids('servicio_contratado').length) jobs.push(collect('servicio_contratado', this.prisma.servicioContratado.findMany({ where: { idServicio: { in: ids('servicio_contratado') }, idEmpresa }, select: { idServicio: true } }).then(found => found.map(row => row.idServicio))));
+    if (ids('orden_trabajo').length) jobs.push(collect('orden_trabajo', this.prisma.ordenTrabajo.findMany({ where: { idOt: { in: ids('orden_trabajo') }, idEmpresa }, select: { idOt: true } }).then(found => found.map(row => row.idOt))));
+    if (ids('unidad_equipo').length) jobs.push(collect('unidad_equipo', this.prisma.unidadEquipo.findMany({ where: { idUnidad: { in: ids('unidad_equipo') }, idEmpresa }, select: { idUnidad: true } }).then(found => found.map(row => row.idUnidad))));
+    if (ids('caja_nap').length) jobs.push(collect('caja_nap', this.prisma.cajaNap.findMany({ where: { idCajaNap: { in: ids('caja_nap') }, idEmpresa }, select: { idCajaNap: true } }).then(found => found.map(row => row.idCajaNap))));
+    await Promise.all(jobs);
+    return rows.filter(row => {
+      const current = row.valorNuevo && typeof row.valorNuevo === 'object' && !Array.isArray(row.valorNuevo) ? row.valorNuevo as Record<string, unknown> : {};
+      const previous = row.valorAnterior && typeof row.valorAnterior === 'object' && !Array.isArray(row.valorAnterior) ? row.valorAnterior as Record<string, unknown> : {};
+      if (current.idEmpresa != null || previous.idEmpresa != null) return current.idEmpresa === idEmpresa || previous.idEmpresa === idEmpresa;
+      if (row.idEntidadAfectada != null && matches.has(`${row.entidadAfectada}:${row.idEntidadAfectada}`)) return true;
+      return row.usuario?.idEmpresa === idEmpresa && (row.accion.startsWith('LOGIN_') || row.idEntidadAfectada == null);
+    });
   }
 
   private async bookTables(user: AuthUser, scope: string, from?: string, to?: string): Promise<ReportTable[]> {

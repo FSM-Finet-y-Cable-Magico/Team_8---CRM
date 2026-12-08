@@ -1,4 +1,4 @@
-// Generated from init-global.sql SHA256 7ae174fa5ed14952664d1173f468562c59bba9c4de8364471c9b683d969f7cb2; no seeds or credentials.
+// Generated from init-global.sql SHA256 745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a; no seeds or credentials.
 export const GLOBAL_COLUMNS = [
   {
     "table": "empresa",
@@ -189,6 +189,24 @@ export const GLOBAL_COLUMNS = [
   {
     "table": "usuario",
     "name": "fecha_eliminacion",
+    "type": "timestamptz",
+    "nullable": true
+  },
+  {
+    "table": "usuario",
+    "name": "acceso_pendiente",
+    "type": "boolean",
+    "nullable": false
+  },
+  {
+    "table": "usuario",
+    "name": "enlace_acceso_hash",
+    "type": "varchar(64)",
+    "nullable": true
+  },
+  {
+    "table": "usuario",
+    "name": "enlace_acceso_vence",
     "type": "timestamptz",
     "nullable": true
   },

@@ -51,7 +51,7 @@ describe('Término voluntario: solicitud pendiente de aprobación de G3', () => 
     expect(h.state.links[0]).toMatchObject({ causa: 'VOLUNTARIA', idAviso: null, idTicket: 77 });
     expect(h.state.dispatches[0].payloadSnapshot).toMatchObject({ tipo_ot: 'BAJA', motivo: 'VOLUNTARIA', id_servicio_externo: 62, id_ticket_externo: 77 });
     expect(h.state.terminations[0]).toMatchObject({ idServicio: 62, idTicket: 77, idSolicitudRetiro: 15, canal: 'TELEFONO', solicitante: 'TITULAR',
-      evidencia: 'Llamada grabada N° 5521', requerimientoEn: new Date('2026-11-13T14:30:00.000Z') });
+      evidencia: 'Llamada grabada N° 5521', requerimientoEn: NOW });
     expect(h.state.terminations[0].terminoComercialEn).toBeNull();
     expect(h.state.audits.find(a => a.accion === 'TERMINO_VOLUNTARIO_SERVICIO').valorNuevo).toMatchObject({ deudaConservada: true, esperaG3: true, estadoNuevo: 'Activo' });
     expect(JSON.stringify(h.state.invoices)).toBe(invoicesBefore);
@@ -101,9 +101,8 @@ describe('Término voluntario: solicitud pendiente de aprobación de G3', () => 
 
   it.each([
     ['RUT que no es del titular', { rut: '11.111.111-1' }, 'TERMINATION_IDENTITY_MISMATCH'],
-    ['sin confirmar identidad y autorización', { confirmacionIdentidad: false }, 'TERMINATION_IDENTITY_NOT_CONFIRMED'],
-    ['requerimiento con fecha futura', { requerimientoEn: '2026-11-14T10:00:00.000Z' }, 'TERMINATION_REQUIREMENT_DATE_INVALID'],
-    ['sin evidencia', { evidencia: ' - ' }, 'TERMINATION_EVIDENCE_REQUIRED'],
+    ['prioridad desconocida', { prioridad: 'Urgente' }, undefined],
+    ['evidencia opcional inválida', { evidencia: ' - ' }, undefined],
     ['canal desconocido', { canal: 'SMS' }, 'TERMINATION_CHANNEL_INVALID'],
     ['solicitante desconocido', { solicitante: 'VECINO' }, 'TERMINATION_REQUESTER_INVALID'],
     ['contrato de otro servicio', { idContrato: 30 }, undefined],
@@ -115,6 +114,14 @@ describe('Término voluntario: solicitud pendiente de aprobación de G3', () => 
     else await expect(promise).rejects.toThrow();
     expect(h.snapshot()).toBe(before);
     expect(h.state.audits).toEqual([]);
+  });
+
+  it('registra la hora del servidor sin evidencia ni confirmación y transmite la prioridad elegida', async () => {
+    const h = engine();
+    await h.terminate({ requerimientoEn: undefined, evidencia: undefined, confirmacionIdentidad: undefined, prioridad: 'Alta' });
+    expect(h.state.terminations[0]).toMatchObject({ requerimientoEn: NOW, evidencia: null });
+    expect(h.tickets.createWithdrawalTicket).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ prioridad: 'Alta' }));
+    expect(h.state.tickets[0].descripcion).not.toContain('Evidencia:');
   });
 
   it('otra empresa no registra términos ajenos', async () => {
