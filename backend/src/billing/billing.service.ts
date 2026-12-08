@@ -23,6 +23,7 @@ import { APPROVED_EXTENSIONS, CLOSED_INVOICE_STATES, invoiceBalance } from './in
 import { evaluateSuspension, SUSPENSION_REASON } from './suspension-eligibility';
 import { ACTIVE_AGREEMENT_STATES } from '../common/overdue-debt';
 import { prepareAgreementPayment, prepareInstallmentPayment, recordInstallmentPayment } from './installment-payment';
+import { matchesPaymentRequest, paymentRequestHash } from './payment-idempotency';
 const CRM_ACTIVATION_FLOW_START = new Date('2026-09-12T15:00:00.000Z');
 
 /** Same reads as invoiceBalance()/overdueDebtSummary(): payments, APPROVED extensions and ACTIVE agreements. */
@@ -269,7 +270,9 @@ export class BillingService {
         this.assertCompanyAccess(contract.idEmpresa, currentUser);
       }
       if (!contract.idEmpresa || customer.idCliente !== contract.idCliente || invoice.idContrato !== contract.idContrato) throw new BadRequestException('Cliente, contrato y factura no corresponden');
-      if (integration && dto.codigoTransaccion) {
+      // Resolve retries before evaluating today's invoice/quota balance: the
+      // first confirmation may already have closed them in another transaction.
+      if (dto.codigoTransaccion?.trim()) {
         const existing = await tx.pago.findUnique({
           where: { codigoTransaccion: dto.codigoTransaccion.trim() },
           select: {
@@ -279,12 +282,7 @@ export class BillingService {
           },
         });
         if (existing) {
-          const same = existing.idFactura === invoice.idFactura
-            && existing.idCliente === customer.idCliente
-            && new Prisma.Decimal(existing.monto).eq(dto.monto)
-            && existing.fechaPago.getTime() === paymentDate.getTime()
-            && existing.pasarela === dto.pasarela.trim()
-            && existing.codigoAutorizacion === dto.codigoAutorizacion?.trim();
+          const same = await matchesPaymentRequest(tx, existing, dto, contract.idEmpresa, customer.idCliente);
           if (!same) throw new ConflictException('El codigo de transaccion ya existe con datos diferentes');
           const currentBalance = invoiceBalance(invoice);
           return {
@@ -301,7 +299,7 @@ export class BillingService {
       if (new Prisma.Decimal(dto.monto).gt(balance.saldo!)) throw new BadRequestException('El pago supera el saldo pendiente');
       const installmentInput = { idFactura: invoice.idFactura, idContrato: contract.idContrato, idCliente: customer.idCliente, idEmpresa: contract.idEmpresa, monto: dto.monto };
       const installments = dto.idCuota !== undefined ? [await prepareInstallmentPayment(tx, { ...installmentInput, idCuota: dto.idCuota })]
-        : dto.idConvenio !== undefined ? await prepareAgreementPayment(tx, { ...installmentInput, idConvenio: dto.idConvenio }) : [];
+        : dto.idConvenio !== undefined ? await prepareAgreementPayment(tx, { ...installmentInput, idConvenio: dto.idConvenio, saldoFactura: balance.saldo! }) : [];
       const payment = await tx.pago.create({ data: {
         idFactura: invoice.idFactura, idCliente: customer.idCliente, monto: dto.monto, fechaPago: paymentDate,
         codigoTransaccion: dto.codigoTransaccion?.trim() || undefined, pasarela: dto.pasarela.trim(),
@@ -369,13 +367,16 @@ export class BillingService {
           });
         }
       }
-      await this.auditService.record({
+      const paymentAudit = await this.auditService.record({
         idUsuario: integration ? null : currentUser.idUsuario,
         accion: integration ? 'REGISTRAR_PAGO_G2' : 'REGISTRAR_PAGO', entidadAfectada: 'pago', idEntidadAfectada: payment.idPago,
         valorNuevo: { idEmpresa: contract.idEmpresa, idFactura: invoice.idFactura, idCliente: customer.idCliente,
           monto: dto.monto, saldoAnterior: balance.saldo, saldoNuevo: remaining.toNumber(), pagadaCompleta: paidInFull, serviciosReactivados: reactivatedServiceIds,
+          ...(dto.codigoTransaccion?.trim() ? { pagoRequestHash: paymentRequestHash(dto, contract.idEmpresa),
+            destinoPago: { idCuota: dto.idCuota ?? null, idConvenio: dto.idConvenio ?? null } } : {}),
           ...(withdrawalServiceIds.length ? { serviciosSinReactivarPorRetiro: withdrawalServiceIds } : {}) },
       }, tx);
+      if (dto.codigoTransaccion?.trim() && !paymentAudit) throw new ConflictException('No se pudo confirmar la auditoría del pago.');
       if (reactivatedServiceIds.length) await this.auditService.record({
         idUsuario: integration ? null : currentUser.idUsuario, accion: 'REACTIVAR_SERVICIO_POR_PAGO', entidadAfectada: 'contrato', idEntidadAfectada: contract.idContrato,
         valorAnterior: { estadoContrato: contract.estado }, valorNuevo: { estadoContrato: 'Activo', serviciosReactivados: reactivatedServiceIds },
@@ -390,7 +391,7 @@ export class BillingService {
             comuna:contract.comunaInstalacion ?? '',city:contract.ciudadInstalacion ?? '',email:customer.email} });
       }
       return { payment, paidInFull, saldoPendiente: remaining.toNumber(), reactivatedServiceIds, duplicate: false };
-    });
+    }, Boolean(dto.codigoTransaccion?.trim()));
     // Transaction has committed. Provider/SMTP failure must never undo or mask the payment.
     if (!this.taxIssuer?.processPayment) return result;
     let taxDocument: unknown;
@@ -409,12 +410,15 @@ export class BillingService {
     return !otherContext;
   }
 
-  private async billingTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  private async billingTransaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>, retryPaymentReference = false): Promise<T> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try { return await this.prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); }
       catch (error) {
         const code = (error as { code?: string })?.code;
         if (code === 'P2034' && attempt < 2) continue;
+        // The concurrent winner has committed. A new transaction can now read
+        // and validate that reference instead of treating it as a rejected charge.
+        if (code === 'P2002' && retryPaymentReference && attempt < 2) continue;
         if (code === 'P2034') throw new ConflictException('La cobranza cambió durante la operación; actualiza y vuelve a intentar');
         if (code === 'P2002') throw new ConflictException('La referencia de pago ya está registrada');
         throw error;
