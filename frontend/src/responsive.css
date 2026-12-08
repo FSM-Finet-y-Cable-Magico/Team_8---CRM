@@ -133,3 +133,56 @@
   .brand { padding-bottom: 8px; }
   .sidebar-item { min-height: 38px; padding-block: 8px; }
 }
+
+
+/* Tickets adapt to the available content width beside navigation. */
+.tickets-workspace > .workspace-grid,
+.tickets-workspace > .tickets-workspace-heading {
+  grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+}
+.tickets-workspace--readonly > .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+.tickets-workspace .customer-preview { overflow-wrap: anywhere; }
+.tickets-workspace .tickets-table-wrap { overflow-x: auto; }
+
+@container crmContent (max-width: 1050px) {
+  .tickets-workspace > .workspace-grid,
+  .tickets-workspace > .tickets-workspace-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+@container crmContent (max-width: 620px) {
+  .tickets-workspace .tickets-table thead { display: none; }
+  .tickets-workspace .tickets-table,
+  .tickets-workspace .tickets-table tbody { display: grid; width: 100%; min-width: 0; }
+  .tickets-workspace .tickets-table tbody { gap: 12px; }
+  .tickets-workspace .tickets-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--ticket-line, #dce7e1);
+    border-radius: 10px;
+  }
+  .tickets-workspace .tickets-table td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .tickets-workspace .tickets-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: .72rem;
+    color: #667a71;
+  }
+  .tickets-workspace .tickets-table td:last-child,
+  .tickets-workspace .tickets-table td[colspan] { grid-column: 1 / -1; }
+}
