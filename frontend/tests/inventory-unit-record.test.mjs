@@ -22,6 +22,7 @@ function fakeApi(units) {
   const api = {
     get: (path, config) => {
       calls.push([path, config.params]);
+      if (path.endsWith('/stock')) return Promise.resolve({ data: { data: [] } });
       if (path.endsWith('/equipment-types')) return Promise.resolve({ data: { data: [{ id_tipo_equipo: 1, id_empresa: config.params.idEmpresa, nombre: 'ONT QA', categoria: 'ONT', marca: 'Marca', modelo: 'M1', garantia_dias: 365, requiere_serie_individual: true }] } });
       const serial = decodeURIComponent(path.split('/').at(-1));
       const answer = units[serial];
@@ -77,9 +78,9 @@ test('el catálogo se presenta como tipos de equipo, distinto de la consulta de 
   const text = h.text();
   assert.doesNotMatch(text, /Catálogo de tipos de equipo|No es un listado de existencias ni de unidades físicas/);
   assert.match(text, /Consultar unidad física/);
-  assert.deepEqual(h.tree.root.findAllByType('th').map(textOf), ['Tipo de equipo', 'Categoría', 'Marca / modelo', 'Identificación', 'Garantía estándar']);
+  assert.deepEqual(h.tree.root.findAllByType('th').map(textOf), ['Tipo de equipo', 'Categoría', 'Marca / modelo', 'Identificación', 'Garantía estándar', 'Disponibles', 'Asignados / reservados']);
   assert.doesNotMatch(text, /Equipo consultado|cantidad disponible|stock/i);
-  assert.deepEqual(h.calls, [['/integrations/g1/equipment-types', { idEmpresa: 2, activo: true }]]);
+  assert.deepEqual(h.calls, [['/integrations/g1/equipment-types', { idEmpresa: 2, activo: true }], ['/integrations/g1/stock', { idEmpresa: 2 }]]);
 });
 
 test('la ficha muestra los datos que G1 devolvió, sin campos ajenos ni nombres de bodega inventados', async t => {
@@ -120,7 +121,7 @@ test('sin serie no consulta; 404, 403 y caída de G1 muestran avisos y ninguna f
     'SIN-CONFIG': axiosError(503, { code: 'INTEGRACION_G1_NO_CONFIGURADA' }),
   });
   await h.search('   ');
-  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls.length, 2);
   assert.match(h.text(), /Ingresa un número de serie/);
   for (const [serial, message] of [['NO-EXISTE', /No encontramos ese equipo/], ['OTRA-EMPRESA', /no tiene acceso al inventario/], ['CAIDA', /No pudimos consultar el equipo/], ['SIN-CONFIG', /Inventario no disponible/]]) {
     await h.search(serial);
@@ -142,5 +143,6 @@ test('cambiar de empresa cancela la consulta en vuelo y no muestra la unidad de 
   await act(async () => h.pending[0]?.resolve({ data: { data: { ...fullUnit, numero_serie: 'LENTA' } } }));
   assert.equal(h.record().length, 0);
   assert.doesNotMatch(h.text(), /LENTA|QA-ONT-1/);
-  assert.deepEqual(h.calls.at(-1), ['/integrations/g1/equipment-types', { idEmpresa: 3, activo: true }]);
+  assert.ok(h.calls.some(([path, params]) => path === '/integrations/g1/equipment-types' && params.idEmpresa === 3));
+  assert.ok(h.calls.some(([path, params]) => path === '/integrations/g1/stock' && params.idEmpresa === 3));
 });

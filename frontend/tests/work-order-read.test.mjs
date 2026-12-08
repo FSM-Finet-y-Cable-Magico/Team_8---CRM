@@ -33,7 +33,9 @@ test('Inventario consulta catálogo por empresa sin presentar sus tipos como asi
   assert.match(text, /TIPO-QA/);
   assert.match(calls[0][0], /integrations\/g1\/equipment-types/);
   assert.equal(calls[0][1].params.idEmpresa, 2);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][0], '/integrations/g1/stock');
+  assert.equal(calls[1][1].params.idEmpresa, 2);
   await act(async () => tree.unmount());
 });
 

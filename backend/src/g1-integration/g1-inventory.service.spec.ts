@@ -28,17 +28,21 @@ describe('Etapa 4 - consultas G1 con scope', () => {
     const { service, client, prisma } = setup();
     await expect(service.equipmentByService(20, support)).resolves.toMatchObject({
       fuente: 'G1',
-      estadoContrato: 'G1_REAL_SMOKE_PASS',
+      consultadoEn: expect.any(String),
       data: [{ numero_serie: 'ONT-1', garantia: { vigente: true }, estadoFisicoOficial: true }],
     });
     expect(client.getEquipmentByService).toHaveBeenCalledWith(20, 1);
     expect(prisma).not.toHaveProperty('unidadEquipo');
   });
 
-  it('marca como probadas las lecturas reales de tipos y unidad', async () => {
+  it('fecha la consulta sin presentar un literal estático como certificación de la integración', async () => {
     const { service } = setup();
-    await expect(service.equipmentTypes(support, {})).resolves.toMatchObject({ estadoContrato: 'G1_REAL_SMOKE_PASS' });
-    await expect(service.unitBySerial('ONT-1', support, 1)).resolves.toMatchObject({ estadoContrato: 'G1_REAL_SMOKE_PASS' });
+    const catalog = await service.equipmentTypes(support, {});
+    const unit = await service.unitBySerial('ONT-1', support, 1);
+    expect(catalog).toMatchObject({ consultadoEn: expect.any(String) });
+    expect(unit).toMatchObject({ consultadoEn: expect.any(String) });
+    expect(catalog).not.toHaveProperty('estadoContrato');
+    expect(unit).not.toHaveProperty('estadoContrato');
   });
 
   it('oculta servicio de otra empresa antes de llamar G1', async () => {
