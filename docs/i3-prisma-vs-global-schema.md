@@ -1,10 +1,10 @@
 # Proyección Prisma G8 frente al contrato global
 
-Hash canónico: 7ae174fa5ed14952664d1173f468562c59bba9c4de8364471c9b683d969f7cb2. Modelos G8: 63.
+Hash canónico: 745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a. Modelos G8: 63.
 
 Prisma es una proyección; los objetos globales no modelados se conservan. OWNER_EXTERNAL significa fuera de la proyección; ownership funcional se indica por separado. FK_MISMATCH con Prisma null significa relación física fuera de la proyección (se conserva en PostgreSQL). INDEX_MISMATCH con Prisma null significa índice global no modelado (incluye parciales/expresiones); conservarlo, jamás usar db push para quitarlo. El contrato vigente incluye integracion_activacion_g1.payload_snapshot, solicitud_instalacion_integracion con definición G3 confirmada y la propuesta coordinada G2 de plan de interés, metadatos de pago/comprobante y resultado WiFi idempotente. Tambien incorpora el estado final de tax_emission_intent, tax_payment_job y la extension Meta de log_notificacion; los indices parciales se conservan aunque Prisma no pueda declararlos. Los default y checks SQL se validan en el verificador físico, no se infieren de @default de aplicación.
 
-Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrato anterior. Después: {"MATCH":935,"COLUMN_GLOBAL_ONLY":35,"OWNER_EXTERNAL":325,"INDEX_MISMATCH":53,"FK_MISMATCH":65}.
+Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrato anterior. Después: {"MATCH":939,"COLUMN_GLOBAL_ONLY":35,"OWNER_EXTERNAL":325,"INDEX_MISMATCH":53,"FK_MISMATCH":65}.
 
 |Tabla|Objeto|Owner|Estado|Prisma|Global|
 |---|---|---|---|---|---|
@@ -26,10 +26,14 @@ Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrat
 |usuario|fecha_creacion|COMPARTIDO|MATCH|{"type":"timestamptz","nullable":true}|{"type":"timestamptz","nullable":true}|
 |usuario|es_password_temporal|COMPARTIDO|MATCH|{"type":"boolean","nullable":true}|{"type":"boolean","nullable":true}|
 |usuario|intentos_fallidos|COMPARTIDO|MATCH|{"type":"integer","nullable":true}|{"type":"integer","nullable":true}|
+|usuario|acceso_pendiente|COMPARTIDO|MATCH|{"type":"boolean","nullable":false}|{"type":"boolean","nullable":false}|
+|usuario|enlace_acceso_hash|COMPARTIDO|MATCH|{"type":"varchar(64)","nullable":true}|{"type":"varchar(64)","nullable":true}|
+|usuario|enlace_acceso_vence|COMPARTIDO|MATCH|{"type":"timestamptz","nullable":true}|{"type":"timestamptz","nullable":true}|
 |usuario|PRIMARY KEY|COMPARTIDO|MATCH|["id_usuario"]|["id_usuario"]|
 |usuario|FK:empresa|COMPARTIDO|MATCH|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|
 |usuario|INDEX:nombre_usuario|COMPARTIDO|MATCH|{"columns":["nombre_usuario"],"unique":true}|null|
 |usuario|INDEX:email|COMPARTIDO|MATCH|{"columns":["email"],"unique":true}|null|
+|usuario|INDEX:enlace_acceso_hash|COMPARTIDO|MATCH|{"columns":["enlace_acceso_hash"],"unique":true}|null|
 |rol|id_rol|COMPARTIDO|MATCH|{"type":"integer","nullable":false}|{"type":"integer","nullable":false}|
 |rol|nombre_rol|COMPARTIDO|MATCH|{"type":"varchar(50)","nullable":false}|{"type":"varchar(50)","nullable":false}|
 |rol|descripcion|COMPARTIDO|MATCH|{"type":"text","nullable":true}|{"type":"text","nullable":true}|

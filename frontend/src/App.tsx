@@ -163,8 +163,8 @@ type Summary = {
   }>;
 };
 
-export default function App() {
-  const [user, setUser] = useState<AuthUser | null>(restoreSession);
+export default function App({ startAtLogin = false }: { startAtLogin?: boolean }) {
+  const [user, setUser] = useState<AuthUser | null>(() => startAtLogin ? null : restoreSession());
 
   useEffect(() => {
     if (user) return monitorSession(() => setUser(null));
@@ -178,7 +178,10 @@ export default function App() {
   }, []);
 
   if (!user) {
-    return <LoginScreen onLogin={setUser} />;
+    return <LoginScreen onLogin={signedInUser => {
+      if (startAtLogin) window.history.replaceState(null, '', '/');
+      setUser(signedInUser);
+    }} />;
   }
 
   return <Dashboard key={user.idUsuario} user={user} onLogout={() => setUser(null)} />;

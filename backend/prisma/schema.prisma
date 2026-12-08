@@ -53,6 +53,9 @@ model Usuario {
   fechaCreacion                    DateTime?                    @default(now()) @map("fecha_creacion") @db.Timestamptz(6)
   esPasswordTemporal               Boolean?                     @default(true) @map("es_password_temporal")
   intentosFallidos                 Int?                         @default(0) @map("intentos_fallidos")
+  accesoPendiente                  Boolean                      @default(false) @map("acceso_pendiente")
+  enlaceAccesoHash                 String?                      @unique @map("enlace_acceso_hash") @db.VarChar(64)
+  enlaceAccesoVence                DateTime?                    @map("enlace_acceso_vence") @db.Timestamptz(6)
   empresa                          Empresa?                     @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction)
   usuarioRoles                     UsuarioRol[]
   auditorias                       LogAuditoria[]

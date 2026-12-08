@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createTransport } from 'nodemailer';
 import { MailDeliveryError, smtpCompanies, smtpSettings, validSmtpAddress } from './smtp.config';
 
@@ -83,6 +83,39 @@ export class MailService implements OnModuleInit {
     return this.sendMessage({ ...message, subject: 'Confirmación de firma de su contrato',
       text: 'Estimado/a cliente:\n\nSu firma se ha registrado correctamente. Adjuntamos su contrato firmado junto con la constancia de aceptación mediante firma electrónica simple. Le recomendamos descargar y conservar una copia para futuras consultas.\n\nGracias por su confianza.',
       html: contractEmail('Contrato firmado correctamente', 'Estimado/a cliente:<br><br>Confirmamos que su firma se ha registrado correctamente.<br><br>Encontrará adjunto su <strong>contrato firmado y la constancia de aceptación</strong>. Le recomendamos descargar el archivo y conservar una copia para futuras consultas.<br><br>Gracias por su confianza.') });
+  }
+
+  sendUserAccessLink(message: { idEmpresa: number | null; to: string; link: string; activation: boolean }): Promise<MailDeliveryResult> {
+    const companies = smtpCompanies(this.config);
+    const idEmpresa = companies.length
+      ? message.idEmpresa ?? Number(this.config.get('USER_ACCESS_SMTP_COMPANY_ID') || 0)
+      : undefined;
+    if (idEmpresa !== undefined && !companies.some(company => company.idEmpresa === idEmpresa)) {
+      return Promise.resolve({ status: 'not_configured' });
+    }
+    const title = message.activation ? 'Activa tu cuenta en el CRM' : 'Restablece tu acceso al CRM';
+    // Gmail can group repeated subjects. Use a reference independent of the access token.
+    const subject = title + ' · ' + randomBytes(4).toString('hex').toUpperCase();
+    const action = message.activation ? 'Activar mi cuenta' : 'Restablecer mi acceso';
+    const intro = message.activation ? 'Tu cuenta está pendiente de activación.' : 'Se solicitó restablecer el acceso a tu cuenta.';
+    const instructions = `${intro} Abre el enlace para definir tu contraseña. El enlace vence en 24 horas y solo se puede usar una vez.`;
+    const link = message.link.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return this.sendMessage({
+      idEmpresa, to: message.to, subject,
+      text: `${instructions}\n\n${action}: ${message.link}\n\nSi no esperabas este correo, contacta al administrador del CRM.`,
+      html: `
+        <html lang="es">
+          <body style="margin:0;font-family:Arial,sans-serif;color:#1e332b;background:#fff">
+            <div style="max-width:540px;margin:0 auto;padding:28px 20px">
+              <p style="margin:0 0 10px;color:#246c57;font-size:14px;font-weight:bold">smartCRM</p>
+              <h1 style="margin:0 0 14px;font-size:26px;line-height:1.2">${title}</h1>
+              <p style="margin:0 0 20px;font-size:15px;line-height:1.55">${instructions}</p>
+              <a href="${link}" style="display:inline-block;background:#237c68;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">${action}</a>
+              <p style="margin:20px 0 0;font-size:13px;line-height:1.5;color:#52685e">Si no esperabas este correo, contacta al administrador del CRM.</p>
+            </div>
+          </body>
+        </html>`,
+    });
   }
 
   sendTest(to: string, idEmpresa?: number) {

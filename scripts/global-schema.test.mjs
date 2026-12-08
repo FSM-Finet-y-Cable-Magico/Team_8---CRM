@@ -16,6 +16,14 @@ test('payment-day projection matches the global contract and missing additions s
   withoutIndex.indexes=withoutIndex.indexes.filter(i=>i.name!==table+'_id_cliente_fecha_registro_idx');
   assert.ok(blockingPrismaDifferences(auditPrisma(prisma,withoutIndex)).some(r=>r.table===table&&r.column==='INDEX:id_cliente,fecha_registro'&&r.status==='INDEX_MISMATCH'));
  }
+ for(const column of ['acceso_pendiente','enlace_acceso_hash','enlace_acceso_vence']){
+  const withoutUserCol=structuredClone(global);
+  withoutUserCol.tables.find(t=>t.name==='usuario').columns=withoutUserCol.tables.find(t=>t.name==='usuario').columns.filter(c=>c.name!==column);
+  assert.ok(blockingPrismaDifferences(auditPrisma(prisma,withoutUserCol)).some(r=>r.table==='usuario'&&r.column===column&&r.status==='PRISMA_ONLY'));
+ }
+ const withoutAccessIndex=structuredClone(global);
+ withoutAccessIndex.indexes=withoutAccessIndex.indexes.filter(i=>i.name!=='usuario_enlace_acceso_hash_key');
+ assert.ok(blockingPrismaDifferences(auditPrisma(prisma,withoutAccessIndex)).some(r=>r.table==='usuario'&&r.column==='INDEX:enlace_acceso_hash'&&r.status==='INDEX_MISMATCH'));
 });
 function fixture(){
  const actions={'NO ACTION':'a',CASCADE:'c',RESTRICT:'r','SET NULL':'n','SET DEFAULT':'d'};
@@ -49,7 +57,7 @@ const postgres18PartialIndexes = [
  {table:'tax_emission_intent',name:'tax_intent_email_pending_idx',observed:"CREATE INDEX tax_intent_email_pending_idx ON public.tax_emission_intent USING btree (id_empresa, email_estado, fecha_proximo_email) WHERE ((estado)::text = 'GENERADO'::text)"},
 ];
 test('canonical hash and all objects parsed, SQL expressions stay intact',()=>{
- assert.deepEqual(global.counts,{tables:96,columns:985,pk:96,fk:230,checks:63,indexes:135});
+ assert.deepEqual(global.counts,{tables:96,columns:988,pk:96,fk:230,checks:63,indexes:136});
  const taxIntent=global.tables.find(table=>table.name==='tax_emission_intent');
  assert.ok(taxIntent);
  assert.equal(taxIntent.columns.length,28);

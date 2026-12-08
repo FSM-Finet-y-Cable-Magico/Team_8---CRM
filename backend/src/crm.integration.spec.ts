@@ -63,8 +63,15 @@ integration('CRM en PostgreSQL con rollback', () => {
         const chunks = []; for await (const chunk of stream.getStream()) chunks.push(chunk);
         expect(Buffer.concat(chunks).subarray(0, 4).toString()).toBe('%PDF');
         expect(response.setHeader).toHaveBeenCalledWith('Content-Disposition', expect.stringContaining('-v1.pdf'));
-        const users = new UsersService(adapter as never, audit as never);
-        await users.resetPassword(actor.idUsuario, 'Prueba-temporal-12345', user);
+        let token = '';
+        const mail = { sendUserAccessLink: async ({ link }: { link: string }) => {
+          token = new URL(link).hash.slice(1);
+          return { status: 'sent' };
+        } };
+        const users = new UsersService(adapter as never, mail as never, { get: () => undefined } as never);
+        await tx.usuario.update({ where: { idUsuario: actor.idUsuario }, data: { email: `crm-${actor.idUsuario}@example.invalid` } });
+        await users.requestAccessLink(actor.idUsuario, user);
+        await users.completeAccess(token, 'Prueba-temporal-12345');
         expect((await tx.usuario.findUniqueOrThrow({ where: { idUsuario: actor.idUsuario } })).versionSesion).toBe(1);
         throw rollback;
       }, { timeout: 30000 });

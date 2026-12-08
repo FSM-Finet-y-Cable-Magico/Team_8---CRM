@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
-import { SaveUserDto, ResetPasswordDto, UserStatusDto } from './dto/save-user.dto';
+import { Body, Controller, Delete, Get, Header, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { CompleteUserAccessDto, CreateUserDto, SaveUserDto, UserStatusDto } from './dto/save-user.dto';
 import { AuthUser } from '../common/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -21,13 +21,15 @@ export class UsersController {
   }
 
   @Post()
-  create(@Body() dto: SaveUserDto, @CurrentUser() user: AuthUser) { return this.usersService.save(null, dto, user); }
+  create(@Body() dto: CreateUserDto, @CurrentUser() user: AuthUser) { return this.usersService.create(dto, user); }
 
   @Patch(':id')
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: SaveUserDto, @CurrentUser() user: AuthUser) { return this.usersService.save(id, dto, user); }
 
-  @Patch(':id/password')
-  password(@Param('id', ParseIntPipe) id: number, @Body() dto: ResetPasswordDto, @CurrentUser() user: AuthUser) { return this.usersService.resetPassword(id, dto.password, user); }
+  @Post(':id/access-link')
+  accessLink(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.usersService.requestAccessLink(id, user);
+  }
 
   @Patch(':id/status')
   status(@Param('id', ParseIntPipe) id: number, @Body() dto: UserStatusDto, @CurrentUser() user: AuthUser) {
@@ -49,5 +51,16 @@ export class UsersController {
     @CurrentUser() currentUser: AuthUser,
   ) {
     return this.usersService.assignRole(userId, dto.roleId, currentUser);
+  }
+}
+
+@Controller('user-access')
+export class PublicUserAccessController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Post('complete')
+  @Header('Cache-Control', 'no-store')
+  complete(@Body() dto: CompleteUserAccessDto) {
+    return this.usersService.completeAccess(dto.token, dto.password);
   }
 }
