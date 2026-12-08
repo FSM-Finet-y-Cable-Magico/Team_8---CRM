@@ -47,7 +47,7 @@ function zonePositions(zone: CoverageZone): L.LatLngTuple[] {
   return ring.map(point => [point[1], point[0]]);
 }
 
-export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult, onBusyChange, disabled = false, autoGeocode = false, presentation = 'editor', minimal = false, showAddressRetry = false, allowManualLocation = false, simpleSummary = false, companyName }: {
+export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult, onBusyChange, disabled = false, autoGeocode = false, presentation = 'editor', minimal = false, showAddressRetry = false, allowManualLocation = false, simpleSummary = false, companyName, scrollWheelZoom = false }: {
   idEmpresa: number;
   direccion: string;
   value: CoverageLocation | null;
@@ -64,6 +64,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
   allowManualLocation?: boolean;
   simpleSummary?: boolean;
   companyName?: string;
+  scrollWheelZoom?: boolean;
 }) {
   const [connection, setConnection] = useState<{ configurado: boolean; mensaje: string } | null>(null);
   const [coverage, setResult] = useState<(CoverageResult & { queryKey: string }) | null>(null);
@@ -144,7 +145,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
 
   useEffect(() => {
     if (presentation === 'status' || !container.current) return;
-    const instance = L.map(container.current, { scrollWheelZoom: false }).setView([-33.57, -70.61], 12);
+    const instance = L.map(container.current, { scrollWheelZoom }).setView([-33.57, -70.61], 12);
     const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -154,6 +155,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
     tiles.on('tileload', () => { window.clearTimeout(tileTimer); setMapWarning(''); });
     map.current = instance;
     layers.current = L.layerGroup().addTo(instance);
+    fittedZones.current = '';
     instance.on('click', (event: L.LeafletMouseEvent) => {
       if ((presentation === 'editor' || selection.current.manual) && !selection.current.disabled) {
         selection.current.onChange({ latitud: Number(event.latlng.lat.toFixed(6)), longitud: Number(event.latlng.lng.toFixed(6)) });
@@ -162,7 +164,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
     const resize = new ResizeObserver(() => instance.invalidateSize());
     resize.observe(container.current);
     return () => { window.clearTimeout(tileTimer); tiles.off(); resize.disconnect(); instance.remove(); map.current = null; layers.current = null; };
-  }, [presentation, setMapWarning]);
+  }, [presentation, setMapWarning, scrollWheelZoom]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -244,7 +246,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
       label.textContent = `${box.nombre} - ${box.puertosLibres} puertos libres`;
       L.circleMarker([box.latitud, box.longitud], { radius: 7, color: '#137a4c', fillOpacity: 0.8 }).bindTooltip(label).addTo(group);
     }
-  }, [value?.latitud, value?.longitud, result, visibleZones, presentation]);
+  }, [value?.latitud, value?.longitud, result, visibleZones, presentation, scrollWheelZoom]);
 
   useEffect(() => {
     if (value) { fittedZones.current = ''; return; }
@@ -253,11 +255,11 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
     if (!map.current || !positions.length || fittedZones.current === key) return;
     map.current.fitBounds(L.latLngBounds(positions), { padding: [20, 20], maxZoom: 14 });
     fittedZones.current = key;
-  }, [idEmpresa, visibleZones, value?.latitud, value?.longitud]);
+  }, [idEmpresa, visibleZones, value?.latitud, value?.longitud, scrollWheelZoom]);
 
   useEffect(() => {
     if (value) map.current?.setView([value.latitud, value.longitud], Math.max(map.current.getZoom(), 15));
-  }, [value?.latitud, value?.longitud]);
+  }, [value?.latitud, value?.longitud, scrollWheelZoom]);
 
   function showZones() {
     const points = visibleZones.flatMap(zonePositions);
