@@ -75,6 +75,8 @@ describe('Usuarios internos', () => {
     expect(url.pathname).toBe('/definir-contrasena');
     expect(sent).toMatchObject({ to: 'user@test.local', idEmpresa: 1, activation: true });
     expect(saved.enlaceAccesoHash).toBe(createHash('sha256').update(token).digest('hex'));
+    expect(db.usuarioRol.deleteMany).not.toHaveBeenCalled();
+    expect(db.usuarioRol.create).toHaveBeenCalledWith({ data: { idUsuario: 3, idRol: dto.roleId } });
     expect(result).not.toHaveProperty('passwordHash');
     expect(JSON.stringify([result, db.logAuditoria.create.mock.calls])).not.toContain(token);
   });
@@ -152,5 +154,12 @@ describe('Usuarios internos', () => {
     Object.assign(target, { fechaEliminacion: new Date(), activo: false });
     await expect(service.remove(2, admin)).resolves.toMatchObject({ eliminado: true });
     expect(db.usuario.update).not.toHaveBeenCalled();
+  });
+  it('al editar sin cambiar el único rol no elimina ni reinserta en usuario_rol', async () => {
+    const { service, db, target } = setup();
+    target.usuarioRoles = [{ idRol: 2, rol: { nombreRol: 'Comercial' } } as never];
+    await expect(service.save(2, dto, admin)).resolves.toMatchObject({ idUsuario: 2, role: 'Comercial' });
+    expect(db.usuarioRol.deleteMany).not.toHaveBeenCalled();
+    expect(db.usuarioRol.create).not.toHaveBeenCalled();
   });
 });
