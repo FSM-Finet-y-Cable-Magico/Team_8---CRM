@@ -87,8 +87,12 @@ export function UsersPanel({
 
     try {
       if (editing === 'new') {
-        await api.post('/users', data);
-        setStatus('Usuario pendiente de activación', 'warning');
+        const { data: created } = await api.post<{ correo?: AccessMailStatus }>('/users', data);
+        if (created?.correo && created.correo !== 'sent') {
+          setStatus(`Usuario pendiente de activación. ${accessNotice(created.correo, true)}`, 'warning');
+        } else {
+          setStatus('Usuario pendiente de activación. Correo de activación enviado.', 'warning');
+        }
       } else {
         await api.patch(`/users/${editing}`, { ...data, activo: form.activo });
         setStatus('Usuario actualizado.');

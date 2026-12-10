@@ -114,8 +114,11 @@ export class UsersService {
         const saved = invitation
           ? await tx.usuario.create({ data: { ...data, ...invitation, esPasswordTemporal: false } })
           : await tx.usuario.update({ where: { idUsuario: id! }, data: { ...data, ...(revokeLink ? clearAccessLink : {}), versionSesion: { increment: 1 } } });
-        await tx.usuarioRol.deleteMany({ where: { idUsuario: saved.idUsuario } });
-        await tx.usuarioRol.create({ data: { idUsuario: saved.idUsuario, idRol: dto.roleId } });
+        const sameSingleRole = before !== null && before.usuarioRoles.length === 1 && before.usuarioRoles[0].idRol === dto.roleId;
+        if (!sameSingleRole) {
+          if (before) await tx.usuarioRol.deleteMany({ where: { idUsuario: saved.idUsuario } });
+          await tx.usuarioRol.create({ data: { idUsuario: saved.idUsuario, idRol: dto.roleId } });
+        }
         await tx.logAuditoria.create({ data: { idUsuario: currentUser.idUsuario, accion: before ? 'ACTUALIZAR_USUARIO' : 'CREAR_USUARIO', entidadAfectada: 'usuario', idEntidadAfectada: saved.idUsuario,
           valorAnterior: before ? { nombreCompleto: before.nombreCompleto, email: before.email, activo: before.activo, idEmpresa: before.idEmpresa, roles: before.usuarioRoles.map(r => r.rol.nombreRol) } : Prisma.JsonNull,
           valorNuevo: { ...data, role: role.nombreRol } } });
@@ -124,6 +127,10 @@ export class UsersService {
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ese correo ya está registrado');
       if (invitation && missingColumn(error)) throw new ConflictException('Actualiza la base de datos antes de crear usuarios.');
+      if (!(error instanceof BadRequestException || error instanceof ConflictException || error instanceof NotFoundException)) {
+        const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
+        this.logger.error(`Error al persistir usuario${code ? ` (${code})` : ''}: ${error instanceof Error ? error.message : String(error)}`);
+      }
       throw error;
     }
   }
