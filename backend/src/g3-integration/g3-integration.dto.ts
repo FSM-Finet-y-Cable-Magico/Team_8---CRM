@@ -6,6 +6,10 @@ export class CompleteG3InstallationDataDto {
   @Equals(true) confirmarMismaDireccion!: boolean;
 }
 
+export class ReconcileTicketWithdrawalDto {
+  @IsInt() @Min(1) @Max(2147483647) idOt!: number;
+}
+
 export class RequestG3InstallationDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idProspecto?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idContrato?: number;
@@ -34,6 +38,13 @@ export class G3ClosureMissingEquipmentDto {
 export const G3_REPAIR_RESULTS = ['RESUELTO', 'PARCIAL', 'SIN_SOLUCION'] as const;
 const presentValue = (_object: unknown, value: unknown) => value !== undefined && value !== null;
 
+/** A BAJA derived from a shared ticket has no CRM dispatch identifiers. */
+export function isTicketWithdrawal(input: Record<string, unknown>) {
+  return input.tipo_ot === 'BAJA' && Number.isSafeInteger(input.id_ticket_externo) && Number(input.id_ticket_externo) > 0
+    && ['request_id', 'trace_id', 'id_contrato', 'id_servicio', 'id_cliente_externo', 'id_solicitud_retiro']
+      .every(field => input[field] === null || input[field] === undefined);
+}
+
 export class G3ClosureMaterialDto {
   @IsInt() @Min(1) @Max(2147483647) id_tipo_equipo!: number;
   @IsString() @MaxLength(200) nombre!: string;
@@ -58,13 +69,13 @@ export class G3ClosureCategoryDto {
 export class G3ClosureDto {
   @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_ot!: number;
   @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_empresa!: number;
-  // Only explicit independent repairs may omit these references; the receiver
-  // rejects non-null installation references on repairs before acknowledging.
-  @ValidateIf(object => object.tipo_ot !== 'REPARACION') @IsString() @IsNotEmpty() @MaxLength(100) request_id?: string | null;
-  @ValidateIf(object => object.tipo_ot !== 'REPARACION') @IsString() @IsNotEmpty() @MaxLength(60) trace_id?: string | null;
+  // Independent repairs and explicitly ticket-derived BAJA use separate contracts.
+  // Installations and CRM-dispatched withdrawals retain their required references.
+  @ValidateIf(object => object.tipo_ot !== 'REPARACION' && !isTicketWithdrawal(object)) @IsString() @IsNotEmpty() @MaxLength(100) request_id?: string | null;
+  @ValidateIf(object => object.tipo_ot !== 'REPARACION' && !isTicketWithdrawal(object)) @IsString() @IsNotEmpty() @MaxLength(60) trace_id?: string | null;
   // BAJA carries no prospect/plan: its own contract (g3-withdrawal-closure-contract.ts) requires them null.
   @ValidateIf(object => object.tipo_ot !== 'REPARACION' && object.tipo_ot !== 'BAJA') @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_prospecto?: number | null;
-  @ValidateIf(object => object.tipo_ot !== 'REPARACION') @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_contrato?: number | null;
+  @ValidateIf(object => object.tipo_ot !== 'REPARACION' && !isTicketWithdrawal(object)) @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_contrato?: number | null;
   @ValidateIf(object => object.tipo_ot !== 'REPARACION' && object.tipo_ot !== 'BAJA') @Type(() => Number) @IsInt() @Min(1) @Max(2147483647) id_plan?: number | null;
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => G3ClosureEquipmentDto) equipos_instalados!: G3ClosureEquipmentDto[];
   @IsArray() @ArrayMaxSize(1000) @ValidateNested({ each: true }) @Type(() => G3ClosureEquipmentDto) equipos_retirados!: G3ClosureEquipmentDto[];
@@ -72,7 +83,10 @@ export class G3ClosureDto {
   @ValidateIf((_object, value) => value !== undefined) @IsString() @Matches(/\S/) @MaxLength(100) clave_idempotencia?: string;
   @ValidateIf((_object, value) => value !== undefined) @IsDateString({ strict: true, strictSeparator: true })
   @Matches(/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/) @MaxLength(40) fecha_completada?: string;
-  @IsOptional() @IsInt() @Min(1) @Max(2147483647) id_tecnico?: number | null;
+  // FSM may use 0 for an unknown technician in this independent closure. It is
+  // informational only; it never becomes a CRM user or an audit actor.
+  @ValidateIf((object, value) => value != null && !(isTicketWithdrawal(object) && value === 0))
+  @IsInt() @Min(1) @Max(2147483647) id_tecnico?: number | null;
   @IsOptional() @IsString() @Matches(/\S/) @MaxLength(100) usuario_tecnico?: string | null;
   @ValidateIf((_object, value) => value !== undefined) @IsNumber({ allowNaN: false, allowInfinity: false }) potencia_optica_dbm?: number;
   @ValidateIf((_object, value) => value !== undefined) @IsString() @Matches(/^(?:$|[\s\S]*\S[\s\S]*)$/) @MaxLength(200) resultado_llamada?: string;

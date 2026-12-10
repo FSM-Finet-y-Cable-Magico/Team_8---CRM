@@ -9,18 +9,20 @@ import { ACCESS_ROLES } from '../common/permissions';
 import { IntegrationApiKeyGuard } from '../integration-auth/integration-api-key.guard';
 import { IntegrationCompanyScope, IntegrationGroups } from '../integration-auth/integration-auth.types';
 import { G3ClosureProcessor } from './g3-closure.processor';
-import { CompleteG3InstallationDataDto, CreateServiceWithdrawalDto, G3ClosureDto, RequestG3InstallationDto, UpdateServiceWithdrawalDto, InitiateServiceWithdrawalDto, CancelServiceWithdrawalDto, VoluntaryTerminationDto } from './g3-integration.dto';
+import { CompleteG3InstallationDataDto, CreateServiceWithdrawalDto, G3ClosureDto, RequestG3InstallationDto, UpdateServiceWithdrawalDto, InitiateServiceWithdrawalDto, CancelServiceWithdrawalDto, VoluntaryTerminationDto, ReconcileTicketWithdrawalDto, isTicketWithdrawal } from './g3-integration.dto';
 import { InstallationIntegrationService } from './installation-integration.service';
 import { ServiceWithdrawalService } from './service-withdrawal.service';
 import { WithdrawalWorkflowService } from './withdrawal-workflow.service';
 import { independentRepairAcknowledgement, installationClosure } from './g3-closure-contract';
-import { isWithdrawalClosure, withdrawalClosure } from './g3-withdrawal-closure-contract';
+import { isWithdrawalClosure, withdrawalClosure, ticketWithdrawalClosure } from './g3-withdrawal-closure-contract';
 
 async function receiveApprovedClosure(processor: G3ClosureProcessor, workflow: WithdrawalWorkflowService | undefined, dto: G3ClosureDto, response?: Response) {
   // BAJA has its own validator and handler: it never enters the installation or repair paths.
   if (isWithdrawalClosure(dto)) {
     if (!workflow) throw new ServiceUnavailableException({ code: 'WITHDRAWAL_FLOW_NOT_AVAILABLE', message: 'G8 no tiene habilitado el registro de cierres de BAJA' });
-    const result = await workflow.receiveWithdrawalClosure(withdrawalClosure(dto));
+    const result = isTicketWithdrawal(dto as unknown as Record<string, unknown>)
+      ? await workflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure(dto))
+      : await workflow.receiveWithdrawalClosure(withdrawalClosure(dto));
     response?.status(200);
     return result;
   }
@@ -167,6 +169,12 @@ export class ServiceWithdrawalController {
   @Roles(...ACCESS_ROLES.MANAGE_CUSTOMER_REQUESTS)
   refreshOrder(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
     return this.workflow.refreshOrder(id, user);
+  }
+
+  @Post(':id/reconcile-ticket-closure')
+  @Roles(...ACCESS_ROLES.ADMIN_ONLY)
+  reconcileTicketClosure(@Param('id', ParseIntPipe) id: number, @Body() dto: ReconcileTicketWithdrawalDto, @CurrentUser() user: AuthUser) {
+    return this.workflow.reconcileTicketClosure(id, dto.idOt, user);
   }
 
   @Post(':id/reception-sync')

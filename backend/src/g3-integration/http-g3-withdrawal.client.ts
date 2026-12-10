@@ -10,6 +10,8 @@ export interface G3WithdrawalClient {
   createOrder(payload: G3WithdrawalOrderPayload): Promise<G3HttpReply>;
   cancelOrder(requestId: string, body: { motivo: string; trace_id?: string }): Promise<G3HttpReply>;
   readOrder(idOt: number, idEmpresa: number): Promise<G3HttpReply>;
+  /** Authenticated reconciliation payload; older transport doubles can omit it. */
+  readClosure?(idOt: number, idEmpresa: number): Promise<G3HttpReply>;
 }
 
 /**
@@ -37,6 +39,10 @@ export class HttpG3WithdrawalClient implements G3WithdrawalClient {
 
   readOrder(idOt: number, idEmpresa: number) {
     return this.send(`/api/integraciones/ordenes/${encodeURIComponent(String(idOt))}`, { method: 'GET' }, { id_empresa: String(idEmpresa) });
+  }
+
+  readClosure(idOt: number, idEmpresa: number) {
+    return this.send(`/api/integraciones/ordenes/${encodeURIComponent(String(idOt))}/cierre`, { method: 'GET' }, { id_empresa: String(idEmpresa) });
   }
 
   private async send(path: string, init: RequestInit, query: Record<string, string> = {}): Promise<G3HttpReply> {

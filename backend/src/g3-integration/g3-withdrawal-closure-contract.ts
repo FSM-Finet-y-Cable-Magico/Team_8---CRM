@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { G3ClosureDto } from './g3-integration.dto';
+import { G3ClosureDto, isTicketWithdrawal } from './g3-integration.dto';
+import { validateRut } from '../rut/rut.util';
 import { sha256Payload } from './g3-integration.utils';
 import { parseWithdrawalRequestId } from './g3-withdrawal-contract';
 
@@ -26,6 +27,31 @@ export type G3WithdrawalClosure = {
 
 export function isWithdrawalClosure(input: { tipo_ot?: unknown } | null | undefined) {
   return input?.tipo_ot === 'BAJA';
+}
+
+export type G3TicketWithdrawalClosure = Pick<G3WithdrawalClosure,
+  'idOt' | 'idEmpresa' | 'fechaCompletada' | 'equiposRetirados' | 'equiposFaltantes' | 'hash'> & {
+  idTicket: number; rut: string;
+};
+
+/** Separate contract: never invent the CRM correlation omitted by FSM. */
+export function ticketWithdrawalClosure(input: object): G3TicketWithdrawalClosure {
+  const dto = plainToInstance(G3ClosureDto, input);
+  const invalid = () => new BadRequestException({ code: 'G3_CIERRE_TICKET_BAJA_INVALIDO', message: 'El cierre de baja por ticket no cumple el contrato.' });
+  if (validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).length
+    || !isTicketWithdrawal(dto as unknown as Record<string, unknown>)
+    || dto.clave_idempotencia !== `baja:${dto.id_ot}` || !dto.fecha_completada
+    || !empty(dto.id_prospecto) || !empty(dto.id_plan) || dto.equipos_instalados.length
+    || !empty(dto.falla_reportada) || !empty(dto.solucion_aplicada) || !empty(dto.resultado)) throw invalid();
+  const rut = validateRut(dto.cliente?.rut ?? '');
+  if (!rut.valid || !rut.normalized) throw invalid();
+  const closure = { idOt: dto.id_ot, idEmpresa: dto.id_empresa, idTicket: dto.id_ticket_externo!, rut: rut.normalized,
+    fechaCompletada: dto.fecha_completada,
+    equiposRetirados: dto.equipos_retirados.map(item => ({ numeroSerie: item.numero_serie.trim().toUpperCase(),
+      conDano: typeof item.con_dano === 'boolean' ? item.con_dano : null, diagnostico: item.diagnostico ?? null })),
+    equiposFaltantes: (dto.equipos_faltantes ?? []).map(item => ({ numeroSerie: item.numero_serie.trim().toUpperCase(), motivo: item.motivo.trim() })),
+  };
+  return { ...closure, hash: sha256Payload({ origen: 'TICKET_FSM', ...closure }) };
 }
 
 export function withdrawalClosure(input: object): G3WithdrawalClosure {

@@ -15,7 +15,7 @@ import { G1_INVENTORY_CLIENT, G1_RECEPTION_CLIENT, G1IntegrationError, G1Invento
 import { resolveCustomerLifecycleStatus } from '../common/customer-lifecycle';
 import { assessWithdrawalClosure, paymentDuringWithdrawal } from './withdrawal-closure';
 import { parseG1Reception } from './g1-reception-contract';
-import { G3WithdrawalClosure } from './g3-withdrawal-closure-contract';
+import { G3WithdrawalClosure, G3TicketWithdrawalClosure, ticketWithdrawalClosure } from './g3-withdrawal-closure-contract';
 import {
   buildWithdrawalOrderPayload, G3_CANCELLABLE_STATES, interpretWithdrawalCancelReply, interpretWithdrawalOrderRead,
   interpretWithdrawalOrderReply, WithdrawalPayloadError,
@@ -341,7 +341,10 @@ export class WithdrawalWorkflowService {
       if (dispatch.estadoDespacho === 'ENVIANDO') {
         throw new ConflictException({ code: 'WITHDRAWAL_DISPATCH_IN_FLIGHT', message: 'Hay un envío a G3 en curso; vuelve a intentar la cancelación en unos minutos.' });
       }
-      if (dispatch.intentos === 0) {
+      if (dispatch.intentos === 0 && dispatch.idOtG3 !== null && dispatch.cierreClave) {
+        throw new ConflictException({ code: 'WITHDRAWAL_CANCEL_TOO_LATE', message: 'La orden derivada del ticket ya tiene un retiro aprobado; no se cancela localmente.' });
+      }
+      if (dispatch.intentos === 0 && dispatch.idOtG3 === null) {
         // Never sent: nothing exists in G3, cancel locally.
         await this.closeAsCancelled(tx, idSolicitudRetiro, reason, currentUser, { remoto: false });
         return { request, dispatch, done: true as const };
@@ -426,6 +429,101 @@ export class WithdrawalWorkflowService {
       // Best effort: approval is checked again before applying; G3 is not asked to retry for this.
     }
     return { received: true, processed: true, duplicate: stored.duplicate, aplicado: false, idSolicitudRetiro: stored.idSolicitudRetiro, estadoOt };
+  }
+
+  /** FSM created this OT from the shared ticket, without a CRM dispatch. */
+  async receiveTicketWithdrawalClosure(closure: G3TicketWithdrawalClosure) {
+    await this.prisma.$transaction(tx => this.ticketWithdrawalContext(tx, closure));
+    if (!this.g3.configured() || !this.g3.readClosure) {
+      throw new ServiceUnavailableException({ code: 'G3_CIERRE_NO_DISPONIBLE', message: 'No se puede corroborar el cierre en Terreno; reintentar.' });
+    }
+    // Fetch the authoritative closure too: the OT status endpoint carries no ticket or customer.
+    const remote = await this.g3.readClosure(closure.idOt, closure.idEmpresa);
+    const body = remote.body as { success?: boolean; data?: object } | null;
+    let authoritative: G3TicketWithdrawalClosure;
+    try {
+      if (remote.status !== 200 || body?.success !== true || !body.data) throw new Error();
+      authoritative = ticketWithdrawalClosure(body.data);
+    } catch {
+      throw new ServiceUnavailableException({ code: 'G3_CIERRE_NO_DISPONIBLE', message: 'Terreno no entrega un cierre aprobado válido; reintentar.' });
+    }
+    if (authoritative.hash !== closure.hash) {
+      throw new ConflictException({ code: 'G3_CIERRE_TICKET_DISTINTO', message: 'El aviso no coincide con el cierre consultado en Terreno.' });
+    }
+    const order = interpretWithdrawalOrderRead(await this.g3.readOrder(closure.idOt, closure.idEmpresa), {
+      idOt: closure.idOt, idEmpresa: closure.idEmpresa,
+    });
+    if (order.kind !== 'LEIDA' || order.estado !== 'COMPLETADA'
+      || (order.fechaCompletada && Date.parse(order.fechaCompletada) !== Date.parse(closure.fechaCompletada))) {
+      throw new ServiceUnavailableException({ code: 'G3_CIERRE_NO_APROBADO', message: 'No se ha podido confirmar la aprobación de la orden; reintentar.' });
+    }
+    return this.prisma.$transaction(async tx => {
+      const { request, dispatch } = await this.ticketWithdrawalContext(tx, closure);
+      if (dispatch.cierreHash) {
+        if (dispatch.cierreHash !== closure.hash) throw new ConflictException({ code: 'G3_CIERRE_BAJA_DISTINTO', message: 'Ya existe otro contenido de cierre para esta solicitud.' });
+        return { received: true, processed: true, duplicate: true, aplicado: false, idSolicitudRetiro: request.idSolicitudRetiro, estadoOt: dispatch.estadoOt };
+      }
+      await this.storage.updateDispatch(tx, request.idSolicitudRetiro, {
+        idOtG3: closure.idOt, estadoDespacho: 'ACEPTADA', estadoOt: 'COMPLETADA', estadoOtLeidoEn: new Date(),
+        fechaCompletadaG3: new Date(closure.fechaCompletada), cierreClave: `baja:${closure.idOt}`, cierreHash: closure.hash,
+        cierreRecibidoEn: new Date(), equiposRetirados: closure.equiposRetirados, equiposFaltantes: closure.equiposFaltantes,
+        ultimoErrorCodigo: null, ultimoErrorStatus: null,
+      });
+      await tx.servicioRetiroSolicitud.update({ where: { idSolicitudRetiro: request.idSolicitudRetiro }, data: { estado: 'EN_GESTION' } });
+      await this.audit(tx, null, 'RECIBIR_CIERRE_BAJA_DESDE_TICKET_FSM', 'solicitud_retiro_servicio', request.idSolicitudRetiro, {
+        origen: 'TICKET_FSM', idOtG3: closure.idOt, idTicket: closure.idTicket, idServicio: request.idServicio,
+        cierreClave: `baja:${closure.idOt}`, cierreHash: closure.hash, aprobadoPorConsulta: true,
+      });
+      return { received: true, processed: true, duplicate: false, aplicado: false, idSolicitudRetiro: request.idSolicitudRetiro, estadoOt: 'COMPLETADA' };
+    });
+  }
+
+  private async ticketWithdrawalContext(tx: Db, closure: G3TicketWithdrawalClosure) {
+    if (!withdrawalStorageReady(await this.storage.capabilities(tx))) {
+      throw new ServiceUnavailableException({ code: 'WITHDRAWAL_STORAGE_NOT_AVAILABLE', message: 'El almacenamiento de retiros no está listo; reintentar.' });
+    }
+    const link = await this.storage.findLinkByTicket(tx, closure.idTicket);
+    const termination = await this.storage.findTerminationByTicket(tx, closure.idTicket);
+    if (!link || !termination || link.causa !== 'VOLUNTARIA' || termination.idSolicitudRetiro !== link.idSolicitudRetiro) {
+      throw new NotFoundException({ code: 'WITHDRAWAL_TICKET_UNKNOWN', message: 'El ticket no identifica una solicitud de término voluntario.' });
+    }
+    const request = await this.requestForUpdate(tx, link.idSolicitudRetiro, null);
+    const dispatch = await this.storage.findDispatch(tx, request.idSolicitudRetiro, true);
+    const service = await tx.servicioContratado.findUnique({ where: { idServicio: link.idServicio }, include: { cliente: true } });
+    const ticket = await tx.ticket.findUnique({ where: { idTicket: link.idTicket } });
+    const rut = validateRut(service?.cliente?.rut ?? '');
+    if (!dispatch || !service || !ticket || !rut.valid || rut.normalized !== closure.rut
+      || closure.idEmpresa !== link.idEmpresa || closure.idEmpresa !== request.idEmpresa || closure.idEmpresa !== service.idEmpresa
+      || request.motivo !== WITHDRAWAL_MOTIVE_VOLUNTARY || request.estado === 'CANCELADA'
+      || (request.estado === 'CERRADA' && !dispatch.cierreHash)
+      || request.idServicio !== link.idServicio || request.idContrato !== link.idContrato || request.idCliente !== link.idCliente
+      || service.idCliente !== link.idCliente || service.idContrato !== link.idContrato
+      || termination.idEmpresa !== link.idEmpresa || termination.idServicio !== link.idServicio
+      || termination.idCliente !== link.idCliente || termination.idContrato !== link.idContrato
+      || ticket.idEmpresa !== link.idEmpresa || ticket.idCliente !== link.idCliente || ticket.idServicio !== link.idServicio
+      || dispatch.idEmpresa !== link.idEmpresa
+      || (dispatch.idOtG3 !== null && dispatch.idOtG3 !== closure.idOt)
+      || (dispatch.idOtG3 === null && (dispatch.estadoDespacho !== 'PENDIENTE' || dispatch.intentos !== 0))
+      || (dispatch.idOtG3 !== null && !['ACEPTADA', 'CANCELACION_NO_APLICABLE'].includes(dispatch.estadoDespacho))) {
+      throw new ConflictException({ code: 'G3_CIERRE_TICKET_NO_CORRESPONDE', message: 'La OT, empresa, cliente o servicio no corresponden al término registrado.' });
+    }
+    return { request, dispatch };
+  }
+
+  /** Recover an approved notification lost or rejected before the receiver was updated. */
+  async reconcileTicketClosure(idSolicitudRetiro: number, idOt: number, user: AuthUser) {
+    const link = await this.prisma.$transaction(async tx => {
+      await this.assertStorage(tx);
+      await this.requestForUpdate(tx, idSolicitudRetiro, user);
+      return this.storage.findLinkByRequest(tx, idSolicitudRetiro);
+    });
+    if (!link || !this.g3.configured() || !this.g3.readClosure) throw new ConflictException('No se puede recuperar el cierre de la orden.');
+    const reply = await this.g3.readClosure(idOt, link.idEmpresa);
+    const body = reply.body as { success?: boolean; data?: object } | null;
+    if (reply.status !== 200 || body?.success !== true || !body.data) throw new ServiceUnavailableException('Terreno aún no entrega el cierre aprobado.');
+    const closure = ticketWithdrawalClosure(body.data);
+    if (closure.idTicket !== link.idTicket || closure.idOt !== idOt || closure.idEmpresa !== link.idEmpresa) throw new ConflictException('El cierre no corresponde a esta solicitud.');
+    return this.receiveTicketWithdrawalClosure(closure);
   }
 
   /** Reads the G1 reception for the request (after the BAJA closure) and stores it as an immutable version. */

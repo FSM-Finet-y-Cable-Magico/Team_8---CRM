@@ -16,7 +16,7 @@ const { TicketsService } = require('../backend/dist/tickets/tickets.service');
 const { ProspectsService } = require('../backend/dist/prospects/prospects.service');
 const { WithdrawalWorkflowService } = require('../backend/dist/g3-integration/withdrawal-workflow.service');
 const { WithdrawalTrackingProcessor } = require('../backend/dist/g3-integration/withdrawal-tracking.processor');
-const { withdrawalClosure } = require('../backend/dist/g3-integration/g3-withdrawal-closure-contract');
+const { withdrawalClosure, ticketWithdrawalClosure } = require('../backend/dist/g3-integration/g3-withdrawal-closure-contract');
 const { assertNoContractDebt } = require('../backend/dist/contracts/contract-debt.guard');
 const { formerCustomerDebt } = require('../backend/dist/common/returning-customer');
 const { validateRut } = require('../backend/dist/rut/rut.util');
@@ -226,6 +226,52 @@ async function main() {
     assert.equal(await financial(), financialBefore);
     assert.equal(await formerCustomerDebt(db, voluntaryDebt.customer.idCliente, company.idEmpresa, voluntaryDebt.customer.rut), 'CON_DEUDA');
     await assert.rejects(assertNoContractDebt(db, { idEmpresa: company.idEmpresa, idCliente: voluntaryDebt.customer.idCliente, rut: voluntaryDebt.customer.rut, idUsuario: user.idUsuario }), e => e.response.code === 'CONTRACT_CUSTOMER_DEBT');
+  });
+  // G3 PR #162: an existing shared ticket, independently derived to a BAJA OT.
+  const fromTicket = await fixture('BAJA_DERIVADA_FSM', 1, true);
+  const ticketConfig = new ConfigService({ G3_WITHDRAWAL_DISPATCH_ENABLED: 'false', G3_WITHDRAWAL_VOLUNTARY_ENABLED: 'false', WITHDRAWAL_FINALIZE_ENABLED: 'true' });
+  const ticketWorkflow = new WithdrawalWorkflowService(db, audit, new TicketsService(db, audit), ticketConfig, g3);
+  const pendingTicket = await ticketWorkflow.terminateVoluntarily(voluntaryDto(fromTicket), actor);
+  const ticketOt = 19000;
+  let approvedTicket = false;
+  const ticketPayload = {
+    clave_idempotencia: `baja:${ticketOt}`, id_ot: ticketOt, id_empresa: company.idEmpresa, tipo_ot: 'BAJA',
+    fecha_completada: '2026-11-13T14:00:00.000Z', resultado_llamada: '', potencia_optica_dbm: -21.5,
+    resuelto_remotamente: false, id_tecnico: 0, usuario_tecnico: 'tecnico-qa', cliente: { rut: fromTicket.customer.rut, nombre: 'QA' },
+    direccion: null, categoria_falla: null, categoria_falla_otro: null, materiales: [], equipos_instalados: [],
+    equipos_retirados: [{ numero_serie: 'QA-FSM-RETIRADA', diagnostico: 'Otro' }], equipos_faltantes: [],
+    falla_reportada: null, solucion_aplicada: null, resultado: null, request_id: null, trace_id: null,
+    id_prospecto: null, id_contrato: null, id_plan: null, id_cliente_externo: null, id_servicio: null,
+    id_solicitud_retiro: null, id_ticket_externo: pendingTicket.ticket.idTicket,
+  };
+  g3.readClosure = async id => id === ticketOt && approvedTicket
+    ? { status: 200, body: { success: true, data: ticketPayload } } : { status: 404, body: null };
+  orders.set(ticketOt, { payload: {}, state: 'PENDIENTE_APROBACION' });
+  const beforeTicketFinancial = await financial();
+  await check('ticket_fsm_not_approved_does_not_link_or_terminate', async () => {
+    await assert.rejects(ticketWorkflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure(ticketPayload)), e => e.status === 503);
+    const [row] = await owner.$queryRaw`SELECT id_ot_g3 FROM g8_retiros.solicitud_g3 WHERE id_solicitud_retiro = ${pendingTicket.solicitud.idSolicitudRetiro}`;
+    assert.equal(row.id_ot_g3, null);
+  });
+  await check('ticket_fsm_approved_closure_links_existing_request_transactionally', async () => {
+    approvedTicket = true; orders.get(ticketOt).state = 'COMPLETADA';
+    assert.equal((await ticketWorkflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure(ticketPayload))).duplicate, false);
+    const [row] = await owner.$queryRaw`SELECT id_ot_g3, cierre_clave, intentos FROM g8_retiros.solicitud_g3 WHERE id_solicitud_retiro = ${pendingTicket.solicitud.idSolicitudRetiro}`;
+    assert.equal(row.id_ot_g3, ticketOt); assert.equal(row.cierre_clave, `baja:${ticketOt}`); assert.equal(row.intentos, 0);
+    assert.equal((await owner.servicioContratado.findUnique({ where: { idServicio: fromTicket.service.idServicio } })).estadoOperativo, 'Activo');
+  });
+  await check('ticket_fsm_duplicate_and_conflict_preserve_first_closure', async () => {
+    assert.equal((await ticketWorkflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure(ticketPayload))).duplicate, true);
+    await assert.rejects(ticketWorkflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure({ ...ticketPayload, equipos_retirados: [] })), e => e.status === 409);
+    assert.equal(await owner.logAuditoria.count({ where: { accion: 'RECIBIR_CIERRE_BAJA_DESDE_TICKET_FSM', idEntidadAfectada: pendingTicket.solicitud.idSolicitudRetiro } }), 1);
+  });
+  await check('ticket_fsm_finalization_returns_prospect_preserves_debt_and_is_idempotent', async () => {
+    await ticketWorkflow.finalizeApprovedBySystem(pendingTicket.solicitud.idSolicitudRetiro);
+    assert.equal((await owner.servicioContratado.findUnique({ where: { idServicio: fromTicket.service.idServicio } })).estadoOperativo, 'Baja');
+    assert.equal((await owner.ticket.findUnique({ where: { idTicket: pendingTicket.ticket.idTicket } })).estado, 'Cerrado');
+    assert.equal((await owner.prospecto.findUnique({ where: { idProspecto: fromTicket.prospect.idProspecto } })).estadoPipeline, 'Perdido');
+    assert.equal(await financial(), beforeTicketFinancial);
+    assert.equal((await ticketWorkflow.finalizeApprovedBySystem(pendingTicket.solicitud.idSolicitudRetiro)).yaAplicado, true);
   });
   processor.onModuleDestroy();
   report.status = 'PASS';
