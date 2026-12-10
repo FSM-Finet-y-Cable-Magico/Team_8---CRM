@@ -24,6 +24,9 @@
 .toast-notice-error { border-color: #ebc6be; color: #8b3a30; background: #fff3ef; }
 .toast-notice-error > button { color: inherit; }
 .toast-notice-error > button:hover { color: inherit; background: #f7dfd8; }
+.toast-notice-warning { border-color: #eed28a; color: #684800; background: #fff5d6; }
+.toast-notice-warning > button { color: inherit; }
+.toast-notice-warning > button:hover { color: inherit; background: #f8e7ad; }
 @keyframes toast-appear { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 560px) { .toast-notice { top: 84px; right: 16px; left: 16px; max-width: none; } }
 @media (prefers-reduced-motion: reduce) { .toast-notice { animation: none; } }

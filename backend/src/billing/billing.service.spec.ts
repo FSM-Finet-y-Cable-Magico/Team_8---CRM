@@ -83,7 +83,8 @@ function harness(currentInvoice: ReturnType<typeof invoice> | null, otherInvoice
     servicioRetiroSolicitud: { findMany: jest.fn().mockResolvedValue([]) },
     cuotaConvenioPago: { findUnique: jest.fn(), update: jest.fn() },
     convenioPago: { findUnique: jest.fn() },
-    operacionImputacionCuota: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
+    operacionImputacionCuota: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
+    logAuditoria: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = {
     $transaction: jest.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),

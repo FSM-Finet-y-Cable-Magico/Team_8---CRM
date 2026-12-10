@@ -19,6 +19,11 @@ export class G1UnitQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idEmpresa?: number;
 }
 
+export class G1StockQueryDto extends G1UnitQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) idTipoEquipo?: number;
+  @IsOptional() @IsString() @MaxLength(80) categoria?: string;
+}
+
 export class CommercialWarrantyQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idCliente?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) idServicio?: number;

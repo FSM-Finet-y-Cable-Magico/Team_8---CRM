@@ -24,7 +24,6 @@ import {
 import {
   api,
   apiErrorMessage,
-  AuditLog,
   AuthUser,
   Company,
   Customer,
@@ -164,8 +163,8 @@ type Summary = {
   }>;
 };
 
-export default function App() {
-  const [user, setUser] = useState<AuthUser | null>(restoreSession);
+export default function App({ startAtLogin = false }: { startAtLogin?: boolean }) {
+  const [user, setUser] = useState<AuthUser | null>(() => startAtLogin ? null : restoreSession());
 
   useEffect(() => {
     if (user) return monitorSession(() => setUser(null));
@@ -179,7 +178,10 @@ export default function App() {
   }, []);
 
   if (!user) {
-    return <LoginScreen onLogin={setUser} />;
+    return <LoginScreen onLogin={signedInUser => {
+      if (startAtLogin) window.history.replaceState(null, '', '/');
+      setUser(signedInUser);
+    }} />;
   }
 
   return <Dashboard key={user.idUsuario} user={user} onLogout={() => setUser(null)} />;
@@ -222,7 +224,6 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [audit, setAudit] = useState<AuditLog[]>([]);
   const { message: notification, showMessage: showNotification, clearMessage: clearNotification } = useTransientMessage(3000);
   const isAdmin = hasPermission(user.roles, 'manageCompanyScope');
   const permissions = getDashboardPermissions(user.roles);
@@ -310,7 +311,6 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
     if (canViewTickets && activeTab === 'tickets') read('/tickets/categories', setTicketCategories);
     if ((canViewWorkOrders || canViewInstallations) && inView('dashboard', 'installations', 'workOrders')) read('/work-orders', setWorkOrders, { scope });
     if (isAdmin && activeTab === 'users') { read('/users', setUsers); read('/users/roles', setRoles); }
-    if (isAdmin && activeTab === 'audit') read('/audit', setAudit, { limit: 40 });
     await Promise.all(jobs);
     if (!current()) return false;
     setSectionError(errors.length ? 'No se pudieron actualizar los datos de esta sección. Inténtalo nuevamente.' : '');
@@ -323,7 +323,7 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
       loadedScope.current = scope;
       setSummary(null); setProspects([]); setCustomers([]); setPendingActivationProspects([]);
       setWorkOrders([]); setPlans([]); setInventory([]);
-      setTickets([]); setTicketCategories([]); setUsers([]); setRoles([]); setAudit([]);
+      setTickets([]); setTicketCategories([]); setUsers([]); setRoles([]);
     }
     void loadData();
     return () => {
@@ -542,7 +542,7 @@ function Dashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void })
           {activeTab === 'users' && permissions.viewUsers && (
             <UsersPanel users={users} roles={roles} companies={companies} currentUserId={user.idUsuario} onUpdated={() => void loadData()} />
           )}
-          {activeTab === 'audit' && permissions.viewAudit && <AuditPanel audit={audit} />}
+          {activeTab === 'audit' && permissions.viewAudit && <AuditPanel />}
         </section>
       </section>
     </main>

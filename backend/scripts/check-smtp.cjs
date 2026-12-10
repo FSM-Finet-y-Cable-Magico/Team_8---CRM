@@ -22,7 +22,8 @@ async function main(args = process.argv.slice(2)) {
   return 0;
 }
 if (require.main === module) main().then(code => { process.exitCode = code; }).catch(error => {
-  console.error(JSON.stringify({ status: 'failed', code: error instanceof MailDeliveryError ? error.code : 'SMTP_CHECK_FAILED' }));
+  console.error(JSON.stringify({ status: 'failed', code: error instanceof MailDeliveryError ? error.code : 'SMTP_CHECK_FAILED',
+    reason: error instanceof MailDeliveryError ? error.reason : undefined }));
   process.exitCode = 1;
 });
 module.exports = { main };

@@ -1,3 +1,7 @@
+-- CONTRACT_CHANGE 2026-12-03 (TK05):
+-- - ADD usuario.acceso_pendiente BOOLEAN NOT NULL DEFAULT false (G8: activación de cuenta y restablecimiento de contraseña por correo).
+-- - ADD usuario.enlace_acceso_hash VARCHAR(64) NULL con UNIQUE usuario_enlace_acceso_hash_key (G8).
+-- - ADD usuario.enlace_acceso_vence TIMESTAMPTZ NULL (G8).
 -- CONTRACT_CHANGE 2026-11-12 (propuesta 002, aprobada por la jefatura del proyecto):
 -- - ADD usuario.fecha_eliminacion TIMESTAMPTZ NULL (G8: eliminación lógica de usuarios; aditiva, nullable).
 -- - ADD cotizacion.codigo VARCHAR(20) NULL con DEFAULT generado y UNIQUE cotizacion_codigo_key (G8).
@@ -87,7 +91,10 @@ CREATE TABLE IF NOT EXISTS usuario (
     bloqueado_hasta              TIMESTAMPTZ,
     debe_cambiar_password        BOOLEAN DEFAULT FALSE,
     rut                          VARCHAR(12),
-    fecha_eliminacion            TIMESTAMPTZ
+    fecha_eliminacion            TIMESTAMPTZ,
+    acceso_pendiente             BOOLEAN NOT NULL DEFAULT false,
+    enlace_acceso_hash           VARCHAR(64),
+    enlace_acceso_vence          TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS usuario_rol (
@@ -1422,6 +1429,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ticket_id_conversacion_bot_key ON ticket (id_c
 CREATE UNIQUE INDEX IF NOT EXISTS unidad_equipo_mac_address_key ON unidad_equipo (mac_address);
 CREATE UNIQUE INDEX IF NOT EXISTS unidad_equipo_numero_serie_key ON unidad_equipo (numero_serie);
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_email_key ON usuario (email);
+CREATE UNIQUE INDEX IF NOT EXISTS usuario_enlace_acceso_hash_key ON usuario (enlace_acceso_hash);
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_nombre_usuario_key ON usuario (nombre_usuario);
 CREATE UNIQUE INDEX IF NOT EXISTS usuario_rol_id_usuario_id_rol_key ON usuario_rol (id_usuario, id_rol);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_zona_pago_empresa_nombre ON zona_pago (COALESCE(id_empresa, 0), lower((nombre_zona)::text));

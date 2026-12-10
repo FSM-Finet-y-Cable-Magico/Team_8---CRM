@@ -41,21 +41,29 @@ export async function recordInstallmentPayment(tx: Prisma.TransactionClient, aud
 }
 
 export async function prepareAgreementPayment(tx: Prisma.TransactionClient, input: {
-  idConvenio: number; idFactura: number; idContrato: number; idCliente: number; idEmpresa: number; monto: number;
+  idConvenio: number; idFactura: number; idContrato: number; idCliente: number; idEmpresa: number; monto: number; saldoFactura: number;
 }) {
   const agreement = await tx.convenioPago.findUnique({ where: { idConvenio: input.idConvenio }, include: { cuotas: { orderBy: [{ fechaVencimiento: 'asc' }, { numero: 'asc' }] } } });
   if (!agreement || agreement.idFactura !== input.idFactura || agreement.idContrato !== input.idContrato || agreement.idCliente !== input.idCliente || agreement.idEmpresa !== input.idEmpresa || agreement.estado !== 'APROBADO') throw new BadRequestException('El convenio no corresponde a la factura o no está vigente.');
+  // Validate the complete selected agreement before applying any money, including
+  // quotas beyond the amount of this payment. Historical inconsistencies stay for review.
+  const contexts = [];
+  for (const quota of agreement.cuotas) {
+    contexts.push(await prepareInstallmentPayment(tx, { ...input, idCuota: quota.idCuota, monto: 0 }));
+  }
+  const agreementBalance = contexts.reduce((sum, context) => sum.plus(context.quota.monto.minus(context.paid)), new Prisma.Decimal(0));
+  if (agreementBalance.gt(input.saldoFactura)) throw new ConflictException('El saldo del convenio supera el saldo pendiente de la factura; requiere revisión.');
   let remaining = new Prisma.Decimal(input.monto);
   const installments: Array<Awaited<ReturnType<typeof prepareInstallmentPayment>>> = [];
-  for (const quota of agreement.cuotas) {
+  for (const context of contexts) {
     if (remaining.isZero()) break;
-    const context = await prepareInstallmentPayment(tx, { ...input, idCuota: quota.idCuota, monto: 0 });
     const balance = context.quota.monto.minus(context.paid);
     if (!balance.gt(0)) continue;
     const amount = Prisma.Decimal.min(balance, remaining);
     installments.push({ ...context, input: { ...context.input, monto: amount.toNumber() } });
     remaining = remaining.minus(amount);
   }
-  if (remaining.gt(0)) throw new BadRequestException('El pago supera el saldo pendiente del convenio.');
+  // registerPayment records the entire amount once against the invoice. The
+  // remainder belongs to that invoice and must not overpay any agreement quota.
   return installments;
 }

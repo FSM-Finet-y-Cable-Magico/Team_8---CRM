@@ -2,6 +2,7 @@ import type { AuthUser } from '../api';
 import { normalizeAuthUser } from './auth';
 
 export const SESSION_IDLE_MS = 60 * 60 * 1000;
+export const LOGIN_PATH = '/iniciar-sesion';
 const ACTIVITY_KEY = 'finet_last_activity';
 
 export function sessionHasExpired(token: string | null, lastActivity: number, now = Date.now()) {

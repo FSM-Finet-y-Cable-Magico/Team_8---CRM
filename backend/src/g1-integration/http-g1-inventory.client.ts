@@ -9,6 +9,7 @@ import {
   G1InventoryClient,
   G1ReceptionClient,
   G1ServiceEquipment,
+  G1Stock,
   G1Unit,
 } from './g1-integration.types';
 
@@ -37,6 +38,20 @@ export class HttpG1InventoryClient implements G1InventoryClient, G1ReceptionClie
     if (input.activo !== undefined) query.set('activo', String(input.activo));
     return this.request<G1EquipmentType[]>(`/api/integraciones/tipos-equipo?${query}`)
       .then(result => this.validateCompanyArray(result, idEmpresa));
+  }
+
+  getStock(input: { idEmpresa: number; idTipoEquipo?: number; categoria?: string }) {
+    const company = this.positiveId(input.idEmpresa, 'id_empresa');
+    const query = new URLSearchParams({ id_empresa: String(company) });
+    if (input.idTipoEquipo !== undefined) query.set('id_tipo_equipo', String(this.positiveId(input.idTipoEquipo, 'id_tipo_equipo')));
+    if (input.categoria?.trim()) query.set('categoria', input.categoria.trim());
+    return this.request<G1Stock[]>(`/api/integraciones/stock?${query}`)
+      .then(result => {
+        if (Array.isArray(result.data) && result.data.some(row => !row || typeof row !== 'object' || Array.isArray(row))) {
+          throw new G1IntegrationError('G1_INVALID_RESPONSE', result.status, true, 'G1 devolvió una respuesta inválida.');
+        }
+        return this.validateCompanyArray(result, company);
+      });
   }
 
   getUnitBySerial(serial: string, idEmpresa: number) {

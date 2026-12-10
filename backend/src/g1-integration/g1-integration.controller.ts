@@ -7,8 +7,12 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { ACCESS_ROLES } from '../common/permissions';
 import { CommercialWarrantiesService } from './commercial-warranties.service';
 import { G1ActivationService } from './g1-activation.service';
-import { CommercialWarrantyQueryDto, G1EquipmentTypesQueryDto, G1UnitQueryDto, SaveCommercialWarrantyDto } from './g1-integration.dto';
+import { CommercialWarrantyQueryDto, G1EquipmentTypesQueryDto, G1StockQueryDto, G1UnitQueryDto, SaveCommercialWarrantyDto } from './g1-integration.dto';
 import { G1InventoryService } from './g1-inventory.service';
+
+// The inventory consultation and the commercial catalog share these read-only
+// routes. Preserve both existing role groups without granting any write action.
+const INVENTORY_READ_ROLES = [...new Set([...ACCESS_ROLES.VIEW_INVENTORY, ...ACCESS_ROLES.VIEW_G1_EQUIPMENT])];
 
 @Controller('integrations/g1')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -19,13 +23,19 @@ export class G1IntegrationController {
   ) {}
 
   @Get('equipment-types')
-  @Roles(...ACCESS_ROLES.VIEW_G1_EQUIPMENT)
+  @Roles(...INVENTORY_READ_ROLES)
   equipmentTypes(@Query() query: G1EquipmentTypesQueryDto, @CurrentUser() user: AuthUser) {
     return this.inventory.equipmentTypes(user, query);
   }
 
+  @Get('stock')
+  @Roles(...INVENTORY_READ_ROLES)
+  stock(@Query() query: G1StockQueryDto, @CurrentUser() user: AuthUser) {
+    return this.inventory.stock(user, query);
+  }
+
   @Get('units/:serial')
-  @Roles(...ACCESS_ROLES.VIEW_G1_EQUIPMENT)
+  @Roles(...INVENTORY_READ_ROLES)
   unit(@Param('serial') serial: string, @Query() query: G1UnitQueryDto, @CurrentUser() user: AuthUser) {
     return this.inventory.unitBySerial(serial, user, query.idEmpresa);
   }

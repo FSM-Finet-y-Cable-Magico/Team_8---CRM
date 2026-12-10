@@ -1,10 +1,27 @@
 import { FormEvent, useState } from 'react';
-import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { api, apiErrorMessage, type Company, type Role, type UserRow } from '../../api';
 import { Modal, StatusBadge } from '../../shared/components';
+import { ToastNotice } from '../../shared/components/ToastNotice';
 import { useTransientMessage } from '../../shared/hooks/useTransientMessage';
 
-const blank = { nombreCompleto: '', email: '', idEmpresa: '', roleId: '', activo: true, password: '' };
+const blank = { nombreCompleto: '', email: '', idEmpresa: '', roleId: '', activo: true };
+type AccessMailStatus = 'sent' | 'not_configured' | 'failed' | 'simulated'
+  | 'auth_failed' | 'connection_failed' | 'rejected' | 'delivery_unknown';
+type NoticeTone = 'success' | 'warning' | 'error';
+
+function accessNotice(correo: AccessMailStatus, pending: boolean) {
+  if (correo === 'sent') return pending
+    ? 'Correo de activación enviado.'
+    : 'Correo de restablecimiento enviado.';
+  if (correo === 'simulated') return 'El envío está en modo de prueba. No se envió el correo.';
+  if (correo === 'not_configured') return 'El correo de acceso aún no está configurado.';
+  if (correo === 'auth_failed') return 'El servidor de correo rechazó las credenciales del remitente.';
+  if (correo === 'connection_failed') return 'No se pudo conectar con el servidor de correo.';
+  if (correo === 'rejected') return 'El servidor de correo rechazó el envío.';
+  if (correo === 'delivery_unknown') return 'No se pudo confirmar el envío. Revisa tu correo antes de reenviar.';
+  return 'No se pudo enviar el correo.';
+}
 
 export function UsersPanel({
   users,
@@ -19,24 +36,26 @@ export function UsersPanel({
   currentUserId: number;
   onUpdated: () => void;
 }) {
-  const { message: status, showMessage: setStatus, clearMessage: clearStatus } = useTransientMessage();
+  const { message: status, showMessage, clearMessage: clearStatus } = useTransientMessage(5500);
+  const [noticeTone, setNoticeTone] = useState<NoticeTone>('success');
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [form, setForm] = useState(blank);
-  const [password, setPassword] = useState('');
-  const [resetOpen, setResetOpen] = useState(false);
-  const [modalNotice, setModalNotice] = useState('');
   const [modalError, setModalError] = useState('');
   const [deleting, setDeleting] = useState<UserRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sendingAccess, setSendingAccess] = useState(false);
   const [rowBusy, setRowBusy] = useState<number | null>(null);
   const [deletedIds, setDeletedIds] = useState<number[]>([]);
+  const editedUser = typeof editing === 'number' ? users.find(row => row.idUsuario === editing) : undefined;
+
+  function setStatus(message: string, tone: NoticeTone = 'success') {
+    setNoticeTone(tone);
+    showMessage(message);
+  }
 
   function openEditor(row?: UserRow) {
     clearStatus();
-    setModalNotice('');
     setModalError('');
-    setPassword('');
-    setResetOpen(false);
     setEditing(row?.idUsuario ?? 'new');
     setForm(row ? {
       nombreCompleto: row.nombreCompleto,
@@ -44,43 +63,37 @@ export function UsersPanel({
       idEmpresa: row.idEmpresa ? String(row.idEmpresa) : '',
       roleId: String(row.roles[0]?.idRol ?? ''),
       activo: row.activo !== false,
-      password: '',
     } : blank);
   }
 
   function closeEditor() {
-    if (busy) return;
+    if (busy || sendingAccess) return;
     setEditing(null);
     setForm(blank);
-    setPassword('');
-    setResetOpen(false);
-    setModalNotice('');
     setModalError('');
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy || editing === null) return;
+    if (busy || sendingAccess || editing === null) return;
     setBusy(true);
-    setModalNotice('');
     setModalError('');
     const data = {
-      ...form,
       nombreCompleto: form.nombreCompleto.trim(),
       email: form.email.trim(),
       idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : undefined,
       roleId: Number(form.roleId),
-      password: editing === 'new' ? form.password : undefined,
     };
 
     try {
       if (editing === 'new') {
         await api.post('/users', data);
+        setStatus('Usuario pendiente de activación', 'warning');
       } else {
-        await api.patch(`/users/${editing}`, data);
+        await api.patch(`/users/${editing}`, { ...data, activo: form.activo });
+        setStatus('Usuario actualizado.');
       }
       closeEditor();
-      setStatus(editing === 'new' ? 'Usuario creado.' : 'Usuario actualizado.');
       onUpdated();
     } catch (error) {
       setModalError(apiErrorMessage(error));
@@ -89,21 +102,20 @@ export function UsersPanel({
     }
   }
 
-  async function resetPassword() {
-    if (typeof editing !== 'number' || busy || password.length < 12) return;
-    setBusy(true);
-    setModalNotice('');
+  async function sendAccessLink(row: UserRow) {
+    if (busy || sendingAccess || !row.email || (row.activo === false && !row.accesoPendiente)) return;
+    setSendingAccess(true);
     setModalError('');
+    clearStatus();
     try {
-      await api.patch(`/users/${editing}/password`, { password });
-      setPassword('');
-      setResetOpen(false);
-      setModalNotice('Contraseña actualizada y sesiones anteriores cerradas.');
-      onUpdated();
+      const { data } = await api.post<{ correo: AccessMailStatus }>(`/users/${row.idUsuario}/access-link`);
+      const message = accessNotice(data.correo, Boolean(row.accesoPendiente));
+      if (data.correo === 'sent') setStatus(message);
+      else setModalError(message);
     } catch (error) {
       setModalError(apiErrorMessage(error));
     } finally {
-      setBusy(false);
+      setSendingAccess(false);
     }
   }
 
@@ -118,7 +130,7 @@ export function UsersPanel({
       setStatus(row.activo === false ? 'Usuario activado.' : 'Usuario desactivado.');
       onUpdated();
     } catch (error) {
-      setStatus(apiErrorMessage(error));
+      setStatus(apiErrorMessage(error), 'error');
     } finally {
       setRowBusy(null);
     }
@@ -132,10 +144,10 @@ export function UsersPanel({
       await api.delete(`/users/${deleting.idUsuario}`);
       setDeletedIds(ids => [...ids, deleting.idUsuario]);
       setDeleting(null);
-      setStatus('Usuario eliminado.');
+      setStatus('Usuario eliminado', 'error');
       onUpdated();
     } catch (error) {
-      setStatus(apiErrorMessage(error));
+      setStatus(apiErrorMessage(error), 'error');
       setDeleting(null);
     } finally {
       setBusy(false);
@@ -149,7 +161,7 @@ export function UsersPanel({
         <button type="button" onClick={() => openEditor()}><Plus size={17} />Crear usuario</button>
       </div>
 
-      {status && <p role="status" className="inline-status">{status}</p>}
+      <ToastNotice message={status} tone={noticeTone} onDismiss={clearStatus} />
 
       <section className="users-catalog-list">
         <div className="table-wrap">
@@ -161,13 +173,15 @@ export function UsersPanel({
               {users.filter(row => !deletedIds.includes(row.idUsuario)).map((row) => {
                 const isCurrentUser = row.idUsuario === currentUserId;
                 const isActive = row.activo !== false;
+                const pending = Boolean(row.accesoPendiente);
                 return (
-                  <tr key={row.idUsuario} className={isActive ? undefined : 'user-row-inactive'}>
+                  <tr key={row.idUsuario} className={isActive || pending ? undefined : 'user-row-inactive'}>
                     <td>{row.nombreCompleto}</td>
                     <td>{row.email}</td>
                     <td>{row.roles.map((role) => role.nombreRol).join(', ')}</td>
                     <td>{row.empresa ?? 'Todas'}</td>
-                    <td><StatusBadge value={isActive ? 'Activo' : 'Inactivo'} /></td>
+                    <td>{pending ? <span className="status-badge warning">Pendiente de activación</span>
+                      : <StatusBadge value={isActive ? 'Activo' : 'Inactivo'} />}</td>
                     <td>
                       <div className="table-actions user-table-actions">
                         <button
@@ -176,8 +190,8 @@ export function UsersPanel({
                           role="switch"
                           aria-checked={isActive}
                           aria-label={`${isActive ? 'Desactivar' : 'Activar'} a ${row.nombreCompleto}`}
-                          title={isCurrentUser ? 'No puedes desactivar tu propia cuenta' : undefined}
-                          disabled={rowBusy !== null || isCurrentUser}
+                          title={pending ? 'La cuenta se activa desde el correo' : isCurrentUser ? 'No puedes desactivar tu propia cuenta' : undefined}
+                          disabled={rowBusy !== null || isCurrentUser || pending}
                           onClick={() => void toggleUser(row)}
                         ><span /></button>
                         <button type="button" className="secondary compact user-edit-action" aria-label={`Editar a ${row.nombreCompleto}`} onClick={() => openEditor(row)}>
@@ -209,28 +223,20 @@ export function UsersPanel({
             <label>Correo<input type="email" required maxLength={120} value={form.email} readOnly={editing !== 'new'} aria-readonly={editing !== 'new'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
             <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{role.nombreRol}</option>)}</select></label>
             <label>Empresa<select value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">Todas (solo administrador)</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
-            {editing === 'new' && <label className="user-password-field">Contraseña (mínimo 12 caracteres)<input type="password" autoComplete="new-password" required minLength={12} maxLength={72} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>}
           </div>
 
-          {typeof editing === 'number' && (
-            <section className="user-access-section">
-              <button type="button" className="secondary user-reset-trigger" onClick={() => { setResetOpen((open) => !open); setModalError(''); setModalNotice(''); }}>
-                <KeyRound size={16} />Restablecer acceso
-              </button>
-              {resetOpen && (
-                <div className="user-reset-fields">
-                  <label>Nueva contraseña<input type="password" autoComplete="new-password" minLength={12} maxLength={72} value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-                  <button type="button" disabled={busy || password.length < 12} onClick={() => void resetPassword()}>{busy ? 'Actualizando…' : 'Actualizar contraseña'}</button>
-                </div>
-              )}
-            </section>
-          )}
-
-          {modalNotice && <p role="status" className="inline-status">{modalNotice}</p>}
           {modalError && <p role="alert" className="alert">{modalError}</p>}
           <div className="user-modal-actions">
-            <button type="button" className="secondary" onClick={closeEditor}>Cancelar</button>
-            <button type="submit" disabled={busy || !form.nombreCompleto.trim() || !form.roleId}>{busy ? 'Guardando…' : editing === 'new' ? 'Crear usuario' : 'Guardar'}</button>
+            {editedUser && (
+              <button type="button" className="secondary"
+                title={!editedUser.email ? 'Usuario sin correo' : editedUser.activo === false && !editedUser.accesoPendiente ? 'Activa al usuario para restablecer su contraseña' : undefined}
+                disabled={busy || sendingAccess || !editedUser.email || (editedUser.activo === false && !editedUser.accesoPendiente)}
+                onClick={() => void sendAccessLink(editedUser)}
+              >
+                {sendingAccess ? 'Enviando…' : editedUser.accesoPendiente ? 'Reenviar activación' : 'Restablecer contraseña'}
+              </button>
+            )}
+            <button type="submit" disabled={busy || sendingAccess || !form.nombreCompleto.trim() || !form.roleId}>{busy ? 'Guardando…' : editing === 'new' ? 'Crear usuario' : 'Guardar'}</button>
           </div>
         </form>
       </Modal>

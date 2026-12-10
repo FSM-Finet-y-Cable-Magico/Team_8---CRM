@@ -57,6 +57,7 @@ export type UserRow = {
   nombreCompleto: string;
   email: string | null;
   activo: boolean | null;
+  accesoPendiente?: boolean;
   empresa: string | null;
   roles: Role[];
 };
@@ -218,6 +219,9 @@ export type Plan = {
 };
 
 export type AuditLog = {
+  nombreRegistro?: string | null;
+  valorAnterior?: unknown;
+  valorNuevo?: unknown;
   idLog: string;
   accion: string;
   entidadAfectada: string | null;
@@ -419,8 +423,21 @@ export type G1Unit = {
   asignacion_actual?: Record<string, unknown> | null;
 };
 
+export type G1Stock = {
+  id_tipo_equipo: number;
+  id_empresa: number;
+  nombre: string | null;
+  categoria: string | null;
+  unidad_medida: string | null;
+  requiere_serie_individual: boolean | null;
+  disponible: number | null;
+  reservado: number | null;
+  total: number | null;
+};
+
 export type G1EquipmentResponse<T> = {
   fuente: 'G1';
+  consultadoEn?: string;
   estadoContrato?: string;
   data: T;
 };

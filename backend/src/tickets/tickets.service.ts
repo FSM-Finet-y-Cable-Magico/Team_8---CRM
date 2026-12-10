@@ -187,7 +187,7 @@ export class TicketsService {
    */
   async createWithdrawalTicket(tx: Prisma.TransactionClient, input: {
     idEmpresa: number; idCliente: number; idServicio: number; idContrato: number;
-    idSolicitudRetiro: number | null; idAviso: number | null; descripcion: string; idUsuario: number; categoria?: FlowTicketCategory;
+    idSolicitudRetiro: number | null; idAviso: number | null; descripcion: string; idUsuario: number; categoria?: FlowTicketCategory; prioridad?: 'Alta' | 'Media' | 'Baja';
   }) {
     const name = input.categoria ?? WITHDRAWAL_TICKET_CATEGORY;
     const official = (await readTicketCategoryCatalog(tx)).filter(category => category.nombreAtencion === name);
@@ -201,7 +201,7 @@ export class TicketsService {
     const ticket = await tx.ticket.create({
       data: {
         idCliente: input.idCliente, idEmpresa: input.idEmpresa, idServicio: input.idServicio, idUsuarioAsignado: input.idUsuario,
-        idCategoria: category.idCategoria, codigoSeguimiento: this.trackingCode(), prioridad: 'Media', estado: 'Abierto',
+        idCategoria: category.idCategoria, codigoSeguimiento: this.trackingCode(), prioridad: input.prioridad ?? 'Media', estado: 'Abierto',
         descripcion: input.descripcion, fechaCreacion: new Date(), origen: 'CRM',
       },
     });

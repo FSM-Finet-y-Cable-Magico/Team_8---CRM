@@ -2,7 +2,12 @@ import { ConfigService } from '@nestjs/config';
 import SMTPTransport from 'nodemailer/lib/smtp-transport';
 
 export class MailDeliveryError extends Error {
-  constructor(readonly code: string, readonly confirmedNotAccepted: boolean, readonly retryable: boolean) { super(code); }
+  constructor(
+    readonly code: string,
+    readonly confirmedNotAccepted: boolean,
+    readonly retryable: boolean,
+    readonly reason?: 'auth_failed' | 'connection_failed' | 'rejected' | 'delivery_unknown',
+  ) { super(code); }
   static fromSmtp(error: unknown, preflight: boolean) {
     const data = error as { code?: string; command?: string; responseCode?: number; message?: string };
     const code = data?.code ?? 'UNKNOWN';
@@ -12,7 +17,11 @@ export class MailDeliveryError extends Error {
     const temporary = !tlsRejected && (rejection ? Number(data.responseCode) < 500 : ['ECONNECTION','ESOCKET','EDNS','ETIMEDOUT'].includes(code));
     const publicCode = notAccepted ? (temporary ? 'SMTP_TEMPORARY_NOT_ACCEPTED' : 'SMTP_NOT_ACCEPTED') : 'SMTP_RESULT_UNCERTAIN';
     // Never preserve raw responses: providers may echo addresses or authentication details.
-    return new MailDeliveryError(publicCode, notAccepted, notAccepted && temporary);
+    const reason = !notAccepted ? 'delivery_unknown'
+      : code === 'EAUTH' ? 'auth_failed'
+      : rejection ? 'rejected'
+      : 'connection_failed';
+    return new MailDeliveryError(publicCode, notAccepted, notAccepted && temporary, reason);
   }
 }
 
