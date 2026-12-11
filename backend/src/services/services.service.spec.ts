@@ -27,11 +27,15 @@ describe('ServicesService', () => {
     g3 = [],
     g1 = [],
     localOrders = [],
+    tickets = [],
+    ticketOrders = [],
     datosTecnicos = null,
   }: {
     g3?: any[];
     g1?: any[];
     localOrders?: any[];
+    tickets?: any[];
+    ticketOrders?: any[];
     datosTecnicos?: any;
   } = {}) {
     const record = {
@@ -52,13 +56,14 @@ describe('ServicesService', () => {
       direccion: null,
       zonaPago: null,
       equipos: [],
-      tickets: [],
+      tickets,
       ordenes: localOrders.map(order => ({ idServicio: 3, idCliente: 34, ...order })),
       solicitudes: [],
     };
     const prisma = {
       cliente: { findUnique: jest.fn().mockResolvedValue({ idCliente: 34, idEmpresa: 1, contratos: [{ idEmpresa: 1 }] }) },
       servicioContratado: { findMany: jest.fn().mockResolvedValue([record]) },
+      ordenTrabajo: { findMany: jest.fn().mockResolvedValue(ticketOrders) },
       integracionInstalacionG3: { findMany: jest.fn().mockResolvedValue(g3.map(row => ({ idCliente: 34, ...row }))) },
       integracionActivacionG1: { findMany: jest.fn().mockResolvedValue(g1.map(row => ({ idCliente: 34, ...row }))) },
       $queryRaw: jest.fn().mockResolvedValue([]),
@@ -69,6 +74,22 @@ describe('ServicesService', () => {
       prisma,
     };
   }
+
+  it('incluye la BAJA derivada del ticket sin sobrescribir la instalación ni atribuir órdenes ajenas', async () => {
+    const ctx = serviceContextSetup({
+      localOrders: [{ idOt: 2, idEmpresa: 1, idTicket: null, tipoOt: 'INSTALACION', estado: 'COMPLETADA', fechaCreacion: new Date('2026-11-01') }],
+      tickets: [{ idTicket: 77, idEmpresa: 1, idCliente: 34, idServicio: 3 }],
+      ticketOrders: [
+        { idOt: 10, idEmpresa: 1, idCliente: 34, idServicio: null, idTicket: 77, tipoOt: 'BAJA', estado: 'COMPLETADA', fechaCreacion: new Date('2026-12-10') },
+        { idOt: 11, idEmpresa: 2, idCliente: 34, idServicio: null, idTicket: 77, tipoOt: 'BAJA', estado: 'COMPLETADA' },
+        { idOt: 12, idEmpresa: 1, idCliente: 34, idServicio: 999, idTicket: 77, tipoOt: 'BAJA', estado: 'COMPLETADA' },
+      ],
+    });
+    const [result] = await ctx.service.listByCustomer(34, comercial);
+    expect(result.ordenes.map(order => order.idOt)).toEqual([10, 2]);
+    expect(result.instalacion?.idOt).toBe(2);
+    expect(ctx.prisma.ordenTrabajo.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { OR: [{ idTicket: 77, idEmpresa: 1, idCliente: 34 }] } }));
+  });
 
   it('TK-02: el administrador en vista de empresa solo recibe servicios de esa empresa; los demás roles no cambian', async () => {
     const admin = { ...comercial, idEmpresa: 1, roles: ['Administrador'] };

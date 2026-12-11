@@ -39,7 +39,8 @@ export type VoluntaryTerminationInput = {
 };
 /** Legitimate, auditable system actor of the automatic finalization (no user is impersonated). */
 export const WITHDRAWAL_SYSTEM_ACTOR = 'SISTEMA_G8_SEGUIMIENTO_RETIROS';
-type FinalizationActor = { kind: 'USUARIO'; user: AuthUser } | { kind: 'SISTEMA'; origen: typeof WITHDRAWAL_SYSTEM_ACTOR };
+export const WITHDRAWAL_WEBHOOK_ACTOR = 'SISTEMA_G8_CIERRE_RETIROS';
+type FinalizationActor = { kind: 'USUARIO'; user: AuthUser } | { kind: 'SISTEMA'; origen: typeof WITHDRAWAL_SYSTEM_ACTOR | typeof WITHDRAWAL_WEBHOOK_ACTOR };
 /**
  * public.solicitud_retiro_servicio.estado_despacho_tecnico only admits this value in the global contract
  * (db/global/init-global.sql, CHECK solicitud_retiro_servicio_despacho_check). G8 never changes it: the technical
@@ -113,7 +114,7 @@ export class WithdrawalWorkflowService {
     return {
       idServicio, motivo: WITHDRAWAL_MOTIVE_MOROSITY, eligible: result.eligible, checks: result.checks, firstFailure: result.firstFailure,
       habilitado: withdrawalStorageReady(capabilities), despachoG3Habilitado: this.dispatchEnabled(), capabilities,
-      bajaAutomaticaHabilitada: this.finalizeEnabled() && this.trackingEnabled(),
+      bajaAutomaticaHabilitada: this.finalizeEnabled(),
       seguimientoAutomaticoHabilitado: this.trackingEnabled(), seguimiento,
       deuda: facts.debt, solicitudActiva: facts.activeRequest,
       // Read-only context preloaded by the Libro de Control form (ported from PR #81 2c5de07d). Display only:
@@ -637,8 +638,25 @@ export class WithdrawalWorkflowService {
    * approval. Same transaction and checks as finalize(); the actor is the G8 system (idUsuario null in the audit plus an
    * explicit `actor`), never a borrowed Administrador. A raw webhook never reaches this: approval is re-read by GET here.
    */
-  finalizeApprovedBySystem(idSolicitudRetiro: number) {
-    return this.applyFinalization(idSolicitudRetiro, { kind: 'SISTEMA', origen: WITHDRAWAL_SYSTEM_ACTOR });
+  finalizeApprovedBySystem(idSolicitudRetiro: number, origen: typeof WITHDRAWAL_SYSTEM_ACTOR | typeof WITHDRAWAL_WEBHOOK_ACTOR = WITHDRAWAL_SYSTEM_ACTOR) {
+    return this.applyFinalization(idSolicitudRetiro, { kind: 'SISTEMA', origen });
+  }
+
+  /** Called by the authenticated webhook/reconciliation after storing validated evidence.
+   * Rechecks G3 approval through the existing idempotent finalizer. The timer is a recovery path,
+   * not a prerequisite for the approved notification to update the commercial service.
+   */
+  async completeReceivedWithdrawal<T extends { idSolicitudRetiro: number; aplicado: boolean }>(received: T) {
+    if (!this.finalizeEnabled()) return { ...received, finalizacion: 'DESHABILITADA' as const };
+    try {
+      const applied = await this.finalizeApprovedBySystem(received.idSolicitudRetiro, WITHDRAWAL_WEBHOOK_ACTOR);
+      return { ...received, aplicado: applied.aplicado, yaAplicado: applied.yaAplicado,
+        finalizacion: applied.aplicado ? 'APLICADA' as const : 'YA_APLICADA' as const };
+    } catch {
+      // Keep the committed evidence and allow FSM to retry the same idempotency key.
+      throw new ServiceUnavailableException({ code: 'WITHDRAWAL_FINALIZATION_PENDING',
+        message: 'El cierre se recibió; la baja efectiva sigue pendiente de validación. Reintentar el mismo aviso.' });
+    }
   }
 
   /**
@@ -787,6 +805,7 @@ export class WithdrawalWorkflowService {
       { ...service, idContrato: termination.idContrato }, idUsuario, 'VOLUNTARIA') : null;
     if (comercial) {
       await this.audit(tx, user, 'APLICAR_BAJA_POR_RETIRO_VOLUNTARIO', 'servicio_contratado', service.idServicio, {
+        actor: input.actor.kind === 'SISTEMA' ? input.actor.origen : 'USUARIO',
         idSolicitudRetiro, idOtG3: dispatch.idOtG3, estadoAnterior: service.estadoOperativo, estadoNuevo: comercial.estadoNuevo,
         retornoProspectos: comercial.retorno.action, deudaConservada: true,
       });

@@ -206,6 +206,7 @@ export function CustomerContractWorkflow({
                         <dl className="customer-contract-facts">
                           <div><dt>Precio mensual del plan</dt><dd>{formatCurrency(contract.precioMensualAplicable ?? contract.plan?.precioMensual)}</dd></div>
                           <div><dt>Fecha de contratación</dt><dd>{contract.fechaInicio ? formatDateOnly(contract.fechaInicio) : "—"}</dd></div>
+                          {service?.ordenes?.[0] && <div><dt>Última orden de trabajo</dt><dd>OT #{service.ordenes[0].idOt} · {formatWorkOrderValue(service.ordenes[0].tipoOt)} · {formatWorkOrderValue(service.ordenes[0].estado)}</dd></div>}
                         </dl>
                         {permissions.manageContracts && <ContractDocuments idContrato={contract.idContrato} compact canGenerate={!cancelled && permissions.generateDigitalContract} onChanged={() => void onRefresh()} />}
                         {pendingSignature && permissions.manageContracts && signaturePolicy.status?.policy.manualAllowed && (signatureOpen ? <form className="workflow-grid customer-inline-form" onSubmit={confirmSignature}>

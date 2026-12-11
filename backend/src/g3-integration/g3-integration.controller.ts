@@ -23,8 +23,9 @@ async function receiveApprovedClosure(processor: G3ClosureProcessor, workflow: W
     const result = isTicketWithdrawal(dto as unknown as Record<string, unknown>)
       ? await workflow.receiveTicketWithdrawalClosure(ticketWithdrawalClosure(dto))
       : await workflow.receiveWithdrawalClosure(withdrawalClosure(dto));
+    const completed = await workflow.completeReceivedWithdrawal(result);
     response?.status(200);
-    return result;
+    return completed;
   }
   const acknowledgement = independentRepairAcknowledgement(dto);
   if (acknowledgement) {
@@ -173,8 +174,8 @@ export class ServiceWithdrawalController {
 
   @Post(':id/reconcile-ticket-closure')
   @Roles(...ACCESS_ROLES.ADMIN_ONLY)
-  reconcileTicketClosure(@Param('id', ParseIntPipe) id: number, @Body() dto: ReconcileTicketWithdrawalDto, @CurrentUser() user: AuthUser) {
-    return this.workflow.reconcileTicketClosure(id, dto.idOt, user);
+  async reconcileTicketClosure(@Param('id', ParseIntPipe) id: number, @Body() dto: ReconcileTicketWithdrawalDto, @CurrentUser() user: AuthUser) {
+    return this.workflow.completeReceivedWithdrawal(await this.workflow.reconcileTicketClosure(id, dto.idOt, user));
   }
 
   @Post(':id/reception-sync')

@@ -11,7 +11,7 @@ import { G3CanonicalWebhookController } from './g3-integration.controller';
 import { G3ClosureProcessor } from './g3-closure.processor';
 import { G3ClosureDto, isTicketWithdrawal } from './g3-integration.dto';
 import { ticketWithdrawalClosure, withdrawalClosure } from './g3-withdrawal-closure-contract';
-import { WithdrawalWorkflowService } from './withdrawal-workflow.service';
+import { WithdrawalWorkflowService, WITHDRAWAL_WEBHOOK_ACTOR } from './withdrawal-workflow.service';
 import { comercial, orderRead, withdrawalHarness } from './__fixtures__/withdrawal-harness';
 
 /** Synthetic counterpart of G3 PR #162: no production customer, token or API key. */
@@ -164,7 +164,7 @@ describe('HTTP: el aviso de FSM pasa por el guard S2S y el ValidationPipe reales
       IntegrationApiKeyGuard,
       { provide: ConfigService, useValue: new ConfigService({ G8_INTEGRATION_API_KEYS: JSON.stringify([key]) }) },
       { provide: G3ClosureProcessor, useValue: { process: jest.fn() } },
-      { provide: WithdrawalWorkflowService, useValue: { receiveTicketWithdrawalClosure: receive } },
+      { provide: WithdrawalWorkflowService, useValue: { receiveTicketWithdrawalClosure: receive, completeReceivedWithdrawal: async (result: unknown) => result } },
     ] }).compile();
     app = mod.createNestApplication();
     app.useLogger(false); app.setGlobalPrefix('api');
@@ -189,5 +189,62 @@ describe('HTTP: el aviso de FSM pasa por el guard S2S y el ValidationPipe reales
   it.each([{ id_ticket_externo: 'TK-INVALID' }, { campo_ajeno: true }, { id_ot: 931 }])('rechaza cuerpo inválido o ruta distinta: %j', async over => {
     await request(app.getHttpServer()).post(route).set('X-API-KEY', 'synthetic-ticket-key').send(payload(over)).expect(400);
     expect(receive).not.toHaveBeenCalled();
+  });
+});
+
+describe('Baja efectiva disparada por el aviso aprobado, sin temporizador', () => {
+  it('aplica el servicio, conserva otros contratos pendientes y recalcula el cliente', async () => {
+    const h = await pending();
+    h.state.services = h.state.services.filter(s => s.idServicio !== 61);
+    h.state.customers[0].estado = 'Activo';
+    h.state.contracts.push({ idContrato: 21, idCliente: 33, idEmpresa: 1, estado: 'Firmado' },
+      { idContrato: 22, idCliente: 33, idEmpresa: 1, estado: 'Pendiente firma contrato' });
+    const invoices = structuredClone(h.state.invoices);
+    h.g3Replies.push(orderRead('COMPLETADA'), orderRead('COMPLETADA'));
+    const result = await h.service.completeReceivedWithdrawal(await h.receive());
+    expect(result).toMatchObject({ aplicado: true, finalizacion: 'APLICADA' });
+    expect(h.service.trackingEnabled()).toBe(false);
+    expect(h.state.services[0]).toMatchObject({ idServicio: 62, estadoOperativo: 'Baja' });
+    expect(h.state.contracts.find(c => c.idContrato === 20).estado).toBe('Baja');
+    expect(h.state.contracts.find(c => c.idContrato === 21).estado).toBe('Firmado');
+    expect(h.state.contracts.find(c => c.idContrato === 22).estado).toBe('Pendiente firma contrato');
+    expect(h.state.customers[0].estado).toBe('Pendiente Instalacion');
+    expect(h.state.prospects).toHaveLength(0);
+    expect(h.state.invoices).toEqual(invoices);
+    expect(h.state.audits.find(a => a.accion === 'APLICAR_BAJA_POR_RETIRO_VOLUNTARIO')?.valorNuevo.actor).toBe(WITHDRAWAL_WEBHOOK_ACTOR);
+  });
+  it('la última contratación retorna a Prospectos una vez, manteniendo la deuda y los documentos', async () => {
+    const h = await pending();
+    h.state.services = h.state.services.filter(s => s.idServicio !== 61);
+    h.state.customers[0].estado = 'Activo';
+    const before = structuredClone(h.state.invoices);
+    h.g3Replies.push(orderRead('COMPLETADA'), orderRead('COMPLETADA'));
+    await h.service.completeReceivedWithdrawal(await h.receive());
+    expect(h.state.customers[0].estado).toBe('Baja');
+    expect(h.state.prospects).toHaveLength(1);
+    expect(h.state.prospects[0]).toMatchObject({ idCliente: 33, estadoPipeline: 'Perdido' });
+    expect(h.state.invoices).toEqual(before);
+    h.g3Replies.push(orderRead('COMPLETADA'));
+    expect(await h.service.completeReceivedWithdrawal(await h.receive())).toMatchObject({ duplicate: true, yaAplicado: true, finalizacion: 'YA_APLICADA' });
+    expect(h.state.prospects).toHaveLength(1);
+    expect(h.state.forbiddenWrites).toEqual([]);
+  });
+  it('si el finalizador está deshabilitado lo informa sin aplicar cambios comerciales', async () => {
+    const h = await pending();
+    h.config.set('WITHDRAWAL_FINALIZE_ENABLED', 'false');
+    h.g3Replies.push(orderRead('COMPLETADA'));
+    expect(await h.service.completeReceivedWithdrawal(await h.receive())).toMatchObject({ aplicado: false, finalizacion: 'DESHABILITADA' });
+    expect(h.state.services.find(s => s.idServicio === 62).estadoOperativo).toBe('Activo');
+  });
+  it('conserva la evidencia y responde 503 si la comprobación final falla; el reintento aplica una sola baja', async () => {
+    const h = await pending();
+    h.g3Replies.push(orderRead('COMPLETADA'), { status: 503, body: null });
+    const stored = await h.receive();
+    await expect(h.service.completeReceivedWithdrawal(stored)).rejects.toMatchObject({ status: 503 });
+    expect(h.state.dispatches[0].cierreClave).toBe('baja:930');
+    expect(h.state.services.find(s => s.idServicio === 62).estadoOperativo).toBe('Activo');
+    h.g3Replies.push(orderRead('COMPLETADA'), orderRead('COMPLETADA'));
+    expect(await h.service.completeReceivedWithdrawal(await h.receive())).toMatchObject({ aplicado: true });
+    expect(h.state.audits.filter(a => a.accion === 'APLICAR_BAJA_POR_RETIRO_VOLUNTARIO')).toHaveLength(1);
   });
 });

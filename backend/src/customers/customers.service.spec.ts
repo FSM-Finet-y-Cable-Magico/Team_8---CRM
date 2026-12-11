@@ -2,8 +2,25 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { CustomersService } from './customers.service';
+import { formerCustomerListWhere } from '../common/returning-customer';
 
 describe('CustomersService', () => {
+  it('omite los exclientes del listado operativo y conserva acceso explícito al historial', async () => {
+    const db = { cliente: { findMany: jest.fn().mockResolvedValue([]) } };
+    const service = new CustomersService(db as never, {} as never);
+    const admin = { idUsuario: 1, idEmpresa: null, roles: ['Administrador'] } as AuthUser;
+    await service.list(admin);
+    expect(db.cliente.findMany.mock.calls[0][0].where.AND).toContainEqual({ NOT: formerCustomerListWhere() });
+    db.cliente.findMany.mockResolvedValue([{ idCliente: 9, idEmpresa: 1, estado: 'Baja', contratos: [] }] as never);
+    await expect(service.detail(9, admin)).resolves.toMatchObject({ idCliente: 9, estado: 'Baja' });
+    expect(db.cliente.findMany.mock.calls[1][0].where.AND).not.toContainEqual({ NOT: formerCustomerListWhere() });
+  });
+  it('el listado de una empresa usa solo las relaciones de esa empresa para excluir una baja', async () => {
+    const db = { cliente: { findMany: jest.fn().mockResolvedValue([]) } };
+    const service = new CustomersService(db as never, {} as never);
+    await service.list({ idUsuario: 1, idEmpresa: 2, roles: ['Comercial'] } as AuthUser);
+    expect(db.cliente.findMany.mock.calls[0][0].where.AND).toContainEqual({ NOT: formerCustomerListWhere(2) });
+  });
   it('muestra el precio de la cobertura del contrato en vez del precio base del catálogo', async () => {
     const db = { cliente: { findMany: jest.fn().mockResolvedValue([{ idCliente: 7, idEmpresa: 2,
       contratos: [{ idContrato: 30, idEmpresa: 2, idPlan: 5, idZonaPago: 8,
@@ -96,6 +113,7 @@ describe('CustomersService', () => {
                 { contratos: { some: { idEmpresa: 2 } } },
               ],
             },
+            { NOT: formerCustomerListWhere(2) },
             expect.objectContaining({
               OR: expect.arrayContaining([
                 { telefono: { contains: '+56940618332' } },

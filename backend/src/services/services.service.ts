@@ -81,7 +81,7 @@ export class ServicesService {
       include: SERVICE_INCLUDE,
     });
 
-    return this.withInstallationContext(companyResponse(services, currentUser));
+    return this.withInstallationContext(await this.withTicketWorkOrders(companyResponse(services, currentUser)));
   }
 
   async detail(idServicio: number, currentUser: AuthUser) {
@@ -97,7 +97,7 @@ export class ServicesService {
       take: 40,
     });
 
-    const [enrichedService] = await this.withInstallationContext(companyResponse([service], currentUser));
+    const [enrichedService] = await this.withInstallationContext(await this.withTicketWorkOrders(companyResponse([service], currentUser)));
 
     return {
       ...enrichedService,
@@ -816,6 +816,31 @@ export class ServicesService {
 
   private assertServiceCompany(idEmpresa: number | null, currentUser: AuthUser) {
     if (!this.canAccessCompany(idEmpresa, currentUser)) throw new BadRequestException('El servicio no pertenece a tu empresa');
+  }
+
+  /** FSM-derived orders may carry only id_ticket. Attribute them in this read model,
+   * checking every relationship without writing to the shared FSM order table.
+   */
+  private async withTicketWorkOrders(services: ServiceWithRelations[]) {
+    const byTicket = new Map<number, ServiceWithRelations>();
+    for (const service of services) for (const ticket of service.tickets ?? []) {
+      if (ticket.idServicio === service.idServicio && ticket.idCliente === service.idCliente
+        && ticket.idEmpresa === service.idEmpresa && service.idEmpresa !== null) byTicket.set(ticket.idTicket, service);
+    }
+    const linked = byTicket.size ? await this.prisma.ordenTrabajo.findMany({ where: { OR: [...byTicket].map(([idTicket, service]) => ({
+      idTicket, idEmpresa: service.idEmpresa, idCliente: service.idCliente,
+    })) }, orderBy: [{ fechaCreacion: 'desc' }, { idOt: 'desc' }] }) : [];
+    return services.map(service => {
+      const orders = new Map((service.ordenes ?? []).map(order => [order.idOt, order]));
+      for (const order of linked) {
+        if (order.idTicket === null || byTicket.get(order.idTicket)?.idServicio !== service.idServicio
+          || order.idEmpresa !== service.idEmpresa || order.idCliente !== service.idCliente
+          || (order.idServicio !== null && order.idServicio !== service.idServicio)) continue;
+        orders.set(order.idOt, order);
+      }
+      return { ...service, ordenes: [...orders.values()].sort((a, b) =>
+        (b.fechaCreacion?.getTime() ?? 0) - (a.fechaCreacion?.getTime() ?? 0) || b.idOt - a.idOt).slice(0, 20) };
+    });
   }
 
   private async withInstallationContext(services: ServiceWithRelations[]) {
