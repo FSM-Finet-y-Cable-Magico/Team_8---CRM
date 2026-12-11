@@ -35,6 +35,16 @@ export function formerCustomerInCompanyWhere(idEmpresa: number): Prisma.ClienteW
   };
 }
 
+/** Operational customer lists omit archived identities; direct history remains accessible. */
+export function formerCustomerListWhere(idEmpresa?: number): Prisma.ClienteWhereInput {
+  if (idEmpresa !== undefined) return formerCustomerInCompanyWhere(idEmpresa);
+  return { AND: [
+    { servicios: { none: { estadoOperativo: { not: 'Baja' } } } },
+    { contratos: { none: { estado: { notIn: NON_OPERATIONAL_CONTRACT_STATES } } } },
+    { OR: [{ servicios: { some: { estadoOperativo: 'Baja' } } }, { contratos: { some: { estado: 'Baja' } } }] },
+  ] };
+}
+
 /** Prospectos de excliente de las empresas indicadas (siempre acotado por empresa: nunca los de otra). */
 export function formerCustomerProspectWhere(companyIds: number[]): Prisma.ProspectoWhereInput {
   if (!companyIds.length) return { idProspecto: { in: [] } };

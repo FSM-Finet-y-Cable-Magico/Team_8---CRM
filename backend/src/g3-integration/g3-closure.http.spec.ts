@@ -363,7 +363,8 @@ describe('HTTP G3: approval-only, correlacion e idempotencia', () => {
 
     it.each(['/api/integraciones/fsm/ordenes/930/cierre', '/api/integrations/g3/events/work-order-closed'])(
       'BAJA real se enruta a su propio validador y handler (%s), sin activar instalaciones', async url => {
-        const workflow = { receiveWithdrawalClosure: jest.fn(async () => ({ received: true, processed: true, duplicate: false, aplicado: false })) };
+        const workflow = { receiveWithdrawalClosure: jest.fn(async () => ({ received: true, processed: true, duplicate: false, aplicado: false })),
+          completeReceivedWithdrawal: jest.fn(async (result: unknown) => result) };
         await start(1, [{ provide: WithdrawalWorkflowService, useValue: workflow }]);
         const result = await post(url).send(g3WithdrawalClosure()).expect(200);
         expect(result.body).toMatchObject({ received: true, aplicado: false });

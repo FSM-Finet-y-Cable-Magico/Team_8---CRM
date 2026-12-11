@@ -9,6 +9,7 @@ import { UpdateCustomerTechnicalDataDto } from './dto/update-customer-technical-
 import { UpdateCustomerStatusDto } from './dto/update-customer-status.dto';
 import { UpdateCustomerProfileDto } from './dto/update-customer-profile.dto';
 import { customerAddressKey, customerProfileAddress } from './customer-profile-address';
+import { formerCustomerListWhere } from '../common/returning-customer';
 
 @Injectable()
 export class CustomersService {
@@ -22,6 +23,7 @@ export class CustomersService {
     const companyFilter = idEmpresa === undefined ? {} : { idEmpresa };
     const normalizedQuery = query.trim();
     const filters: Prisma.ClienteWhereInput[] = [this.companyScope(currentUser, scope)];
+    if (idCliente === undefined) filters.push({ NOT: formerCustomerListWhere(idEmpresa) });
 
     if (normalizedQuery) {
       filters.push(this.customerSearchFilter(normalizedQuery, companyFilter));
