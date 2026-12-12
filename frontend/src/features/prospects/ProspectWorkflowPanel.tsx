@@ -56,7 +56,7 @@ export function ProspectWorkflowPanel({
   const [coverage, setCoverage] = useState<CoverageResult | null>(null);
   const [synchronized, setSynchronized] = useState<{ source: Prospect; updated: Prospect } | null>(null);
   const [checkingCoverage, setCheckingCoverage] = useState(false);
-  const [coverageSyncError, setCoverageSyncError] = useState(false);
+  const verificationPending = useRef(false);
   const [originConfirmed, setOriginConfirmed] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const reviewPending = useRef(false);
@@ -65,7 +65,6 @@ export function ProspectWorkflowPanel({
   const [cancellingContract, setCancellingContract] = useState(false);
   const cancellationPending = useRef(false);
   const reactivationPending = useRef(false);
-  const [coverageCycle, setCoverageCycle] = useState(0);
   const [savingProspect, setSavingProspect] = useState(false);
   const [prospectForm, setProspectForm] = useState({ nombreCompleto: '', telefono: '', email: '', origenContacto: '', direccion: '', comuna: '', region: '' });
   const changedListener = useRef(onChanged);
@@ -89,7 +88,6 @@ export function ProspectWorkflowPanel({
     setContractPlanId('');
     setCoverage(null);
     setSynchronized(null);
-    setCoverageSyncError(false);
     setOriginConfirmed(false);
     setEditingProspect(false);
     setContractObservation('');
@@ -123,8 +121,13 @@ export function ProspectWorkflowPanel({
     && (FEASIBILITY_STAGES.includes(currentStatus) || currentStatus === 'Cotizacion Enviada' || currentStatus === 'Perdido');
   const hasSavedLocation = location !== null && currentProspect.latitud === location.latitud && currentProspect.longitud === location.longitud;
   const editingLocation = canEditProspect && editingProspect && !savingProspect;
+  const checkedStatus = coverage?.coberturaComercial ? 'Factible' : 'No Factible';
+  const checkedZone = coverage?.microzona?.idZonaPago ?? coverage?.zona?.idZonaPago ?? null;
+  const showVerifyCoverage = canVerify && !isWorkflowLocked && FEASIBILITY_STAGES.includes(currentStatus)
+    && !editingProspect && !reactivating && hasSavedLocation && coverage !== null
+    && (currentStatus !== checkedStatus || (currentProspect.idZonaPago ?? null) !== checkedZone);
   const commercialReady = Boolean(coverage?.coberturaComercial && isFactible && hasSavedLocation && !checkingCoverage
-    && !locatingAddress && !coverageSyncError && !isWorkflowLocked && !editingProspect && !savingProspect);
+    && !locatingAddress && !isWorkflowLocked && !editingProspect && !savingProspect);
   const planOptions = plans.filter((plan) =>
     plan.activo !== false && plan.idEmpresa === prospect.empresa?.idEmpresa && availablePlanIds?.includes(plan.idPlan),
   );
@@ -153,35 +156,28 @@ export function ProspectWorkflowPanel({
   }
   const isContractConfirmationReady = Boolean(acceptedPlan && isQuoted && !isWorkflowLocked && !confirmingContract);
 
-  useEffect(() => {
-    setCoverageSyncError(false);
-    if (!canVerify || !coverage || !location || !hasSavedLocation || isWorkflowLocked || isQuoted || editingProspect) {
-      setCheckingCoverage(false);
-      return;
-    }
-    const nextStatus = coverage.coberturaComercial ? 'Factible' : 'No Factible';
-    const zoneId = coverage.microzona?.idZonaPago ?? coverage.zona?.idZonaPago ?? null;
-    if (currentStatus === nextStatus && (currentProspect.idZonaPago ?? null) === zoneId) {
-      setCheckingCoverage(false); return;
-    }
-    const controller = new AbortController();
+  async function verifyCoverage() {
+    if (!showVerifyCoverage || verificationPending.current || locatingAddress) return;
+    verificationPending.current = true;
     setCheckingCoverage(true);
-    // Persist only changed feasibility/location; opening or polling a modal must not create repeated checks in the history.
-    const timer = window.setTimeout(() => {
-      void api.post(`/prospects/${prospect.idProspecto}/feasibility/tomodat`, location, { signal: controller.signal })
-        .then(result => {
-          if (controller.signal.aborted || !result) return;
-          const { data } = result;
-          setSynchronized(previous => ({ source: prospect, updated: { ...(previous?.source === prospect ? previous.updated : prospect), ...data } }));
-          changedListener.current();
-        })
-        .catch(err => {
-          if (!controller.signal.aborted) { setCoverageSyncError(true); setStatus(apiErrorMessage(err)); setStatusIsError(true); }
-        })
-        .finally(() => { if (!controller.signal.aborted) setCheckingCoverage(false); });
-    }, 0);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [prospect, coverage, location?.latitud, location?.longitud, canVerify, isWorkflowLocked, isQuoted, editingProspect, hasSavedLocation, currentStatus, currentProspect.idZonaPago]);
+    setStatus('');
+    setStatusIsError(false);
+    try {
+      const { data } = await api.post<Prospect & { cobertura: CoverageResult }>(
+        `/prospects/${prospect.idProspecto}/feasibility`, { resultado: checkedStatus },
+      );
+      setSynchronized({ source: prospect, updated: { ...currentProspect, ...data } });
+      setCoverage(data.cobertura);
+      setStatus('Factibilidad actualizada.');
+      changedListener.current();
+    } catch (error) {
+      setStatus(apiErrorMessage(error));
+      setStatusIsError(true);
+    } finally {
+      verificationPending.current = false;
+      setCheckingCoverage(false);
+    }
+  }
 
   async function approveG2Review() {
     if (reviewPending.current || !permissions.createProspects || !currentProspect.revisionOrigenG2Disponible || !originConfirmed) return;
@@ -237,7 +233,6 @@ export function ProspectWorkflowPanel({
         ...(invalidatedQuotes ? { cotizaciones: quotes.map(quote => ({ ...quote, vigente: false })) } : {}) } });
       setLocated(null);
       if (data.cobertura) setCoverage(data.cobertura);
-      setCoverageSyncError(false);
       setQuotePlanId(''); setContractPlanId('');
       setEditingProspect(false);
       setStatus(currentStatus === 'Cotizacion Enviada'
@@ -279,9 +274,8 @@ export function ProspectWorkflowPanel({
       const { data } = await api.patch<Prospect>(`/prospects/${prospect.idProspecto}/pipeline`, { estadoPipeline: 'Prospecto Nuevo' });
       setSynchronized({ source: prospect, updated: { ...currentProspect, ...data,
         cotizaciones: quotes.map(quote => ({ ...quote, vigente: false })) } });
-      setCoverage(null); setCoverageSyncError(false); setQuotePlanId(''); setContractPlanId('');
-      setCoverageCycle(cycle => cycle + 1);
-      setStatus('Prospecto reactivado. Verificando cobertura para iniciar una nueva cotización.');
+      setQuotePlanId(''); setContractPlanId('');
+      setStatus('Prospecto reactivado. Verifica la factibilidad para iniciar una nueva cotización.');
       changedListener.current();
     } catch (error) { setStatusIsError(true); setStatus(apiErrorMessage(error)); }
     finally { reactivationPending.current = false; setReactivating(false); }
@@ -389,7 +383,7 @@ export function ProspectWorkflowPanel({
           </span>
           <div className="prospect-identity">
             <div className="prospect-name-row"><h3>{currentProspect.nombreCompleto}</h3>
-              {canEditProspect && !editingProspect && <button type="button" className="prospect-edit-button" aria-label="Editar prospecto" title="Editar prospecto" onClick={openProspectEditor}><Pencil size={16} aria-hidden="true" /></button>}
+              {canEditProspect && !editingProspect && <button type="button" className="prospect-edit-button" aria-label="Editar prospecto" title="Editar prospecto" disabled={checkingCoverage} onClick={openProspectEditor}><Pencil size={16} aria-hidden="true" /></button>}
             </div>
             <p>{formatRutForDisplay(prospect.rut) ?? 'RUT no registrado'}</p>
           </div>
@@ -486,21 +480,27 @@ export function ProspectWorkflowPanel({
         {(canVerify || permissions.generateQuotes || permissions.contractPlans) && prospect.empresa && (
           <section className="prospect-coverage-card">
             <CoveragePicker
-              key={`${prospect.idProspecto}-${coverageCycle}`}
+              key={prospect.idProspecto}
               presentation="summary"
               scrollWheelZoom
               showAddressRetry={editingLocation}
-              allowManualLocation={editingLocation && currentStatus !== 'No Factible'}
+              allowManualLocation={editingLocation}
               idEmpresa={prospect.empresa.idEmpresa}
               direccion={address}
               value={location}
-              onChange={point => setLocated(point ? { address: addressKey, point } : null)}
+              onChange={point => {
+                if (editingLocation) setLocated(point ? { address: addressKey, point } : null);
+              }}
               onBusyChange={setLocatingAddress}
               onResult={setCoverage}
               autoGeocode={editingLocation && address !== '' && (addressKey === originalKey || confirmedAddress === addressKey)}
               disabled={!editingLocation}
             />
-            {checkingCoverage && <p className="muted" role="status">Actualizando estado del prospecto…</p>}
+            {(showVerifyCoverage || checkingCoverage) && (
+              <button type="button" className="secondary compact" disabled={checkingCoverage || locatingAddress} onClick={() => void verifyCoverage()}>
+                {checkingCoverage ? 'Verificando factibilidad…' : 'Verificar factibilidad'}
+              </button>
+            )}
           </section>
         )}
 

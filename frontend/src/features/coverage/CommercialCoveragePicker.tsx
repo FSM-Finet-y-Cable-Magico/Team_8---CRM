@@ -300,17 +300,24 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
       if (first) current.current.onChange({ latitud: first.latitud, longitud: first.longitud });
       else {
         setGeocodeIssue(off ? 'Ubicación automática no disponible' : data.motivo === 'SIN_RESULTADOS' ? 'Dirección no encontrada' : 'No se pudo ubicar la dirección');
-        setGeocodeMessage(presentation === 'editor' || manualLocation
-        ? userFacingMessage(data.mensaje, 'No fue posible ubicar automáticamente la dirección. Selecciona el punto manualmente.')
-        : off ? 'La ubicación automática no está habilitada. Registra el prospecto y marca el punto en su ficha.'
-        : 'No pudimos ubicar esta dirección. Revisa la calle, el número y la comuna.');
+        if (presentation === 'editor') {
+          setGeocodeMessage(userFacingMessage(data.mensaje, 'No fue posible ubicar automáticamente la dirección. Selecciona el punto manualmente.'));
+        } else if (manualLocation) {
+          setGeocodeMessage(off
+            ? 'La ubicación automática no está disponible. Marca el domicilio en el mapa.'
+            : 'Revisa la dirección o marca el domicilio en el mapa.');
+        } else {
+          setGeocodeMessage(off
+            ? 'La ubicación automática no está disponible. Debe estar habilitada para registrar el prospecto.'
+            : 'No pudimos ubicar esta dirección. Revisa la calle, el número y la comuna.');
+        }
       }
     } catch {
       if (!controller.signal.aborted && current.current.version === version && current.current.value === requestedLocation) {
         setGeocodeIssue('No se pudo ubicar la dirección');
         setGeocodeMessage(presentation === 'editor' || manualLocation
           ? 'No fue posible ubicar automáticamente la dirección. Selecciona el punto manualmente.'
-          : 'No pudimos ubicar esta dirección. Puedes reintentar o registrar el prospecto para revisarlo después.');
+          : 'No pudimos ubicar esta dirección. Revisa los datos y vuelve a intentar antes de registrar el prospecto.');
       }
     } finally {
       if (!controller.signal.aborted && current.current.version === version) setGeocoding(false);
@@ -382,14 +389,7 @@ export function CoveragePicker({ idEmpresa, direccion, value, onChange, onResult
         {manualLocation && !simpleSummary && <>
           {geocodeMessage && <p role="status">{geocodeMessage}</p>}
           {error && <p role="alert">{error}</p>}
-          {!value && <p className="coverage-note">Marca el domicilio en el mapa o ingresa sus coordenadas para verificar la cobertura.</p>}
-          <details className="coverage-manual-coordinates"><summary>Ingresar coordenadas</summary>
-            <div className="coverage-coordinates">
-              <label>Latitud<input type="text" inputMode="decimal" value={coordinates.latitud} placeholder="-33.57" onChange={event => setCoordinates({ ...coordinates, latitud: event.target.value })} /></label>
-              <label>Longitud<input type="text" inputMode="decimal" value={coordinates.longitud} placeholder="-70.61" onChange={event => setCoordinates({ ...coordinates, longitud: event.target.value })} /></label>
-            </div>
-            <button type="button" className="secondary compact" onClick={applyCoordinates}>Ubicar punto</button>
-          </details>
+          {!value && !geocodeMessage && <p className="coverage-note">Marca el domicilio en el mapa para verificar la cobertura.</p>}
         </>}
       </>}
     </section>;
