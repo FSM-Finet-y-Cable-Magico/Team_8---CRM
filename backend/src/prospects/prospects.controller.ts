@@ -82,7 +82,7 @@ export class ProspectsController {
   }
 
   @Post(':id/feasibility')
-  @Roles(...ACCESS_ROLES.VERIFY_FEASIBILITY)
+  @Roles(...ACCESS_ROLES.VERIFY_FEASIBILITY, 'Comercial')
   verifyFeasibility(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: VerifyFeasibilityDto,

@@ -494,11 +494,8 @@ export class ProspectsService {
       || prospect.longitud === null || prospect.longitud === undefined) {
       throw new BadRequestException('El prospecto debe tener una ubicacion valida para determinar cobertura comercial');
     }
-    const cobertura = await this.coverageService.check(
-      prospect.idEmpresa ?? 0,
-      { latitud: prospect.latitud, longitud: prospect.longitud },
-      currentUser,
-    );
+    const location = { latitud: prospect.latitud, longitud: prospect.longitud };
+    const cobertura = await this.coverageService.check(prospect.idEmpresa ?? 0, location, currentUser);
     const updated = await this.saveFeasibility(
       idProspecto,
       {
@@ -508,6 +505,7 @@ export class ProspectsService {
       currentUser,
       prospect,
       cobertura,
+      location,
     );
     return { ...updated, cobertura };
   }
@@ -549,19 +547,26 @@ export class ProspectsService {
     const addressChanged = (dto.direccion !== undefined && dto.direccion.trim() !== prospect.direccion)
       || (dto.comuna !== undefined && (dto.comuna.trim() || null) !== prospect.comuna)
       || (dto.region !== undefined && (dto.region.trim() || null) !== prospect.region);
+    const pointChanged = dto.ubicacion !== undefined
+      && (dto.ubicacion.latitud !== prospect.latitud || dto.ubicacion.longitud !== prospect.longitud);
     const quoteRelevantDataChanged = (dto.nombreCompleto !== undefined && dto.nombreCompleto.trim() !== prospect.nombreCompleto)
       || (dto.telefono !== undefined && dto.telefono.trim() !== prospect.telefono)
       || (dto.email !== undefined && (dto.email?.trim().toLowerCase() || null) !== prospect.email)
       || (dto.origenContacto !== undefined && (dto.origenContacto.trim() || null) !== prospect.origenContacto)
-      || addressChanged
-      || (dto.ubicacion !== undefined && (dto.ubicacion.latitud !== prospect.latitud || dto.ubicacion.longitud !== prospect.longitud));
+      || addressChanged || pointChanged;
     const restartQuoteFlow = wasQuoted && quoteRelevantDataChanged;
     if (addressChanged && !dto.ubicacion) throw new BadRequestException('Selecciona la ubicación de la dirección antes de guardar');
     const cobertura = dto.ubicacion
       ? await this.coverageService.check(prospect.idEmpresa ?? 0, dto.ubicacion, currentUser)
       : null;
-    const refreshFeasibility = !wasLost && Boolean(cobertura && (restartQuoteFlow || addressChanged
-      || dto.ubicacion?.latitud !== prospect.latitud || dto.ubicacion?.longitud !== prospect.longitud));
+    const nextStatus = cobertura && !wasLost && (!wasQuoted || restartQuoteFlow)
+      ? (cobertura.coberturaComercial ? FEASIBLE_PIPELINE_STATUS : NOT_FEASIBLE_PIPELINE_STATUS)
+      : prospect.estadoPipeline;
+    const zoneId = cobertura?.microzona?.idZonaPago ?? cobertura?.zona?.idZonaPago ?? null;
+    const feasibilityChanged = nextStatus !== prospect.estadoPipeline || zoneId !== prospect.idZonaPago
+      || addressChanged || pointChanged;
+    const replaceFeasibilityEvidence = Boolean(cobertura && !wasLost
+      && (restartQuoteFlow || (!wasQuoted && feasibilityChanged)));
     return this.prisma.$transaction(async tx => {
       // Same row lock as contractPlan: do not race the creation of a contract.
       await tx.$executeRaw`SELECT id_prospecto FROM prospecto WHERE id_prospecto = ${idProspecto} FOR UPDATE`;
@@ -572,15 +577,14 @@ export class ProspectsService {
       if (previous.idEmpresa !== prospect.idEmpresa || previous.idCliente !== prospect.idCliente
         || previous.estadoPipeline !== prospect.estadoPipeline || previous.direccion !== prospect.direccion
         || previous.comuna !== prospect.comuna || previous.region !== prospect.region
-        || previous.latitud !== prospect.latitud || previous.longitud !== prospect.longitud
+        || previous.latitud !== prospect.latitud || previous.longitud !== prospect.longitud || previous.idZonaPago !== prospect.idZonaPago
         || previous.nombreCompleto !== prospect.nombreCompleto || previous.telefono !== prospect.telefono
         || previous.email !== prospect.email || previous.origenContacto !== prospect.origenContacto) {
         throw new ConflictException('El prospecto cambió durante la edición de ubicación; vuelve a consultarlo');
       }
       if (previous.idCliente != null) throw new BadRequestException('La ubicación de clientes convertidos requiere su flujo autorizado');
-      if (restartQuoteFlow && dto.ubicacion) {
-        // Keep the old quote as history, but prevent it from being used to confirm
-        // a contract after any prospect data has changed.
+      if (replaceFeasibilityEvidence) {
+        // Preserve prior quotes and retire verification for the previous coverage.
         await tx.cotizacion.updateMany({ where: { idProspecto }, data: { factibilidadVerificada: false } });
       }
       const updated = await tx.prospecto.update({
@@ -588,7 +592,7 @@ export class ProspectsService {
         data: {
           ...(dto.ubicacion && cobertura ? {
             latitud: dto.ubicacion.latitud, longitud: dto.ubicacion.longitud,
-            idZonaPago: cobertura.microzona?.idZonaPago ?? cobertura.zona?.idZonaPago ?? null,
+            idZonaPago: zoneId,
           } : {}),
           ...(dto.nombreCompleto !== undefined ? { nombreCompleto: dto.nombreCompleto.trim() } : {}),
           ...(dto.telefono !== undefined ? { telefono: dto.telefono.trim() } : {}),
@@ -597,7 +601,9 @@ export class ProspectsService {
           ...(dto.direccion !== undefined ? { direccion: dto.direccion.trim() } : {}),
           ...(dto.comuna !== undefined ? { comuna: dto.comuna.trim() || null } : {}),
           ...(dto.region !== undefined ? { region: dto.region.trim() || null } : {}),
-          ...(refreshFeasibility ? { estadoPipeline: cobertura?.coberturaComercial ? FEASIBLE_PIPELINE_STATUS : NOT_FEASIBLE_PIPELINE_STATUS } : {}),
+          ...(nextStatus !== prospect.estadoPipeline ? { estadoPipeline: nextStatus } : {}),
+          ...(replaceFeasibilityEvidence && cobertura?.coberturaComercial
+            ? { cotizaciones: { create: { factibilidadVerificada: true } } } : {}),
         },
         include: { empresa: true, zonaPago: true },
       });
@@ -617,7 +623,8 @@ export class ProspectsService {
           comuna: updated.comuna ?? null, region: updated.region ?? null,
           direccion: updated.direccion, nombreCompleto: updated.nombreCompleto,
           telefono: updated.telefono, email: updated.email, origenContacto: updated.origenContacto,
-          ...(restartQuoteFlow ? { cotizacionesAnterioresInvalidas: true, estadoPipeline: updated.estadoPipeline } : {}),
+          ...(replaceFeasibilityEvidence ? { estadoPipeline: updated.estadoPipeline } : {}),
+          ...(restartQuoteFlow ? { cotizacionesAnterioresInvalidas: true } : {}),
         },
       }, tx);
       return { ...updated, cobertura };
@@ -647,7 +654,7 @@ export class ProspectsService {
       if (current.idEmpresa !== prospect.idEmpresa || current.idCliente !== prospect.idCliente
         || current.estadoPipeline !== prospect.estadoPipeline || current.direccion !== prospect.direccion
         || current.comuna !== prospect.comuna || current.region !== prospect.region
-        || current.latitud !== prospect.latitud || current.longitud !== prospect.longitud) {
+        || current.latitud !== prospect.latitud || current.longitud !== prospect.longitud || current.idZonaPago !== prospect.idZonaPago) {
         throw new ConflictException('El prospecto cambió durante la consulta de cobertura; vuelve a consultar');
       }
       if (current.idCliente != null || await tx.contrato.findFirst({ where: { idProspecto, estado: { notIn: ['Baja', 'Anulado'] } } })) {
