@@ -135,6 +135,36 @@ describe('Factibilidad geografica en prospectos', () => {
     expect(data.cotizaciones).toBeUndefined();
   });
 
+  it.each([
+    ['Factible', false, 'No Factible', null],
+    ['No Factible', true, 'Factible', 10],
+  ])('actualiza un prospecto %s con una dirección de distinta cobertura', async (previousStatus, covered, nextStatus, zoneId) => {
+    const { service, prisma, coverage } = setup(covered, previousStatus);
+    const previous = await prisma.prospecto.findUnique();
+    prisma.prospecto.findUnique.mockResolvedValue({
+      ...previous, latitud: -33.475, longitud: -70.675, idZonaPago: covered ? null : 20,
+    });
+    const result = await service.update(7, { direccion: 'Avenida Grecia 2001', ubicacion: location }, user);
+    expect(coverage.check).toHaveBeenCalledWith(1, location, user);
+    expect(result).toMatchObject({ direccion: 'Avenida Grecia 2001', ...location, estadoPipeline: nextStatus, idZonaPago: zoneId });
+    expect(prisma.cotizacion.updateMany).toHaveBeenCalledWith({
+      where: { idProspecto: 7 }, data: { factibilidadVerificada: false },
+    });
+    expect(prisma.prospecto.update.mock.calls[0][0].data.cotizaciones).toEqual(
+      covered ? { create: { factibilidadVerificada: true } } : undefined,
+    );
+  });
+
+  it('guarda la factibilidad actual aunque el editor mantenga el punto', async () => {
+    const { service, prisma } = setup(false, 'Factible');
+    const previous = await prisma.prospecto.findUnique();
+    prisma.prospecto.findUnique.mockResolvedValue({ ...previous, ...location, idZonaPago: 20 });
+
+    const result = await service.update(7, { ubicacion: location }, user);
+    expect(result).toMatchObject({ ...location, estadoPipeline: 'No Factible', idZonaPago: null });
+    expect(prisma.cotizacion.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it('sin ubicacion registra el prospecto como Prospecto Nuevo sin consultar cobertura', async () => {
     const { service, coverage } = setup();
 

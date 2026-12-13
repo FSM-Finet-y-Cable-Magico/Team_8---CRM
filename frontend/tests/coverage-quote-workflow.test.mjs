@@ -23,7 +23,7 @@ async function harness(t,{company=1,state='Factible',quoted=false,outside=false,
   globalThis.ResizeObserver=class{observe(){}disconnect(){}};
   t.mock.method(globalThis,'fetch',()=>{throw Error('NO EXTERNAL TRAFFIC');});
   t.mock.method(URL,'createObjectURL',()=> 'blob:qa');
-  let pdfOpened=0,tree,props,coverageOutside=outside;
+  let pdfOpened=0,tree,props,coverageOutside=outside,coverageZone=null;
   const calls=[],maps=[],tiles=[],notices=[];
   const leaflet={map:(_container,options)=>{const m={options,zones:[],pins:[],views:[],bounds:[],handlers:{},setView(p){this.views.push(p);return this;},getZoom:()=>12,
     fitBounds(p){this.bounds.push(p);},on(k,v){this.handlers[k]=v;},invalidateSize(){},remove(){}};maps.push(m);return m;},
@@ -44,15 +44,18 @@ async function harness(t,{company=1,state='Factible',quoted=false,outside=false,
       if(path==='/coverage/geocode'){
         if(geocodeFailure)throw Error('QA geocoding unavailable');
         if(geocodeDisabled)return {data:{candidatos:[],motivo:'PROVEEDOR_DESHABILITADO',mensaje:'La ubicación automática no está habilitada. Marca el punto en el mapa o ingresa las coordenadas.'}};
-        return {data:{candidatos:[{latitud:-33.475,longitud:-70.675}]}};
+        const point = body.direccion.startsWith('Avenida Grecia 2001') ? {latitud:-33.467,longitud:-70.598} : {latitud:-33.475,longitud:-70.675};
+        return {data:{candidatos:[point]}};
       }
       if(path.endsWith('/g2-review')){
         if(reviewFailure||!reviewAvailable||body.confirmarOrigenG2!==true)throw Error('QA review rejected');
         persisted={...persisted,estadoPipeline:'Prospecto Nuevo',requiereRevisionComercial:false,revisionOrigenG2Disponible:false};return {data:persisted};
       }
-      if(path==='/coverage/check')return {data:{estado:coverageOutside?'NO_FACTIBLE':'FACTIBLE',motivo:'QA',consultadoEn:'2026-10-28',
-        coberturaComercial:!coverageOutside,zona:null,microzona:null,cajas:[],planes:coverageOutside||noPlans?[]:[{idPlan:body.idEmpresa,nombre:'QA',precioAplicable:19990},{idPlan:3,nombre:'Inactivo',precioAplicable:1},{idPlan:4,nombre:'Sin cotizar',precioAplicable:1}]}};
-      if(path.endsWith('/feasibility/tomodat')){persisted={...persisted,...body,idZonaPago:null,estadoPipeline:coverageOutside?'No Factible':'Factible'};return {data:persisted};}
+      if(path==='/coverage/check')return {data:coverageFor(body.idEmpresa)};
+      if(path.endsWith('/feasibility')){
+        persisted={...persisted,idZonaPago:coverageZone?.idZonaPago??null,estadoPipeline:coverageOutside?'No Factible':'Factible'};
+        return {data:{...persisted,cobertura:coverageFor(company)}};
+      }
       if(path.endsWith('/quotes')){persisted={...persisted,estadoPipeline:'Cotizacion Enviada',cotizaciones:[{idCotizacion:1,idPlan:body.planId,fechaEnvio:'2026-10-28'}]};return {data:{pdfUrl:'/qa.pdf',envioEmail:emailDelivery}};}
       if(path.endsWith('/contracts'))return {data:{contrato:{idContrato:20,estado:'Pendiente firma contrato'}}};throw Error(path);
     },patch:async(path,body)=>{calls.push({path,body});
@@ -68,6 +71,11 @@ async function harness(t,{company=1,state='Factible',quoted=false,outside=false,
         ...(wasQuoted ? {cotizaciones:persisted.cotizaciones.map(quote=>({...quote,vigente:false}))} : {})};
       return {data:{...persisted,...(wasQuoted?{cobertura:{coberturaComercial:!coverageOutside,planes:coverageOutside?[]:[{idPlan:company,precioAplicable:19990}]}}:{})}};
     }};
+  function coverageFor(idEmpresa) {
+    return {estado:coverageOutside?'NO_FACTIBLE':'FACTIBLE',motivo:'QA',consultadoEn:'2026-10-28',
+      coberturaComercial:!coverageOutside,zona:coverageZone,microzona:null,cajas:[],
+      planes:coverageOutside||noPlans?[]:[{idPlan:idEmpresa,nombre:'QA',precioAplicable:19990},{idPlan:3,nombre:'Inactivo',precioAplicable:1},{idPlan:4,nombre:'Sin cotizar',precioAplicable:1}]};
+  }
   const mocks={'../../shared/hooks/useTransientMessage': load('shared/hooks/useTransientMessage.ts',{}),'../../shared/data/chile-territories': load('shared/data/chile-territories.ts',{}),'../../lib': { formatDateTime: String, formatRutForDisplay: value => value ?? null },'../../api':{api,apiErrorMessage:()=> 'QA error'},leaflet,'../../lib/user-facing-messages':require('./helpers/user-facing-messages.cjs')};
   const {CoveragePicker}=load('features/coverage/CommercialCoveragePicker.tsx',mocks);
   const {ProspectWorkflowPanel:Workflow}=load('features/prospects/ProspectWorkflowPanel.tsx',{
@@ -93,12 +101,14 @@ async function harness(t,{company=1,state='Factible',quoted=false,outside=false,
     remount:async()=>{await act(async()=>tree.unmount());props={...props,prospect:JSON.parse(JSON.stringify(persisted))};await act(async()=>{tree=mount();});await tick();},
     company:async n=>{props={...props,prospect:{...persisted,idProspecto:11,empresa:{idEmpresa:n},latitud:-33.475,longitud:-70.475}};await act(async()=>tree.update(React.createElement(Workflow,props)));await tick();},
     outside:value=>{coverageOutside=value;},
+    zone:id=>{coverageZone=zone(id);},
     refresh:async()=>{await act(async()=>events.dispatchEvent(new Event('focus')));await tick();},
     optionIds:index=>tree.root.findAllByType('select')[index]?.findAllByType('option').map(o=>o.props.value).filter(Boolean)??[],
     text:()=>JSON.stringify(tree.toJSON()),persisted:()=>persisted,
-    changeField:async(label,value)=>{const text=node=>typeof node==='string'?node:(node.children??[]).map(text).join('');
+    changeField:async(label,value,confirm=false)=>{const text=node=>typeof node==='string'?node:(node.children??[]).map(text).join('');
       const field=tree.root.findAllByType('label').find(node=>text(node).startsWith(label)).findByType('input');
-      await act(async()=>field.props.onChange({target:{value}}));},
+      await act(async()=>field.props.onChange({target:{value}}));
+      if(confirm) await act(async()=>field.props.onBlur());},
     confirmOrigin:async()=>{await act(async()=>tree.root.findByProps({type:'checkbox'}).props.onChange({target:{checked:true}}));}};
 }
 
@@ -122,8 +132,10 @@ test('reactivar con contrato anulado recorre de nuevo cobertura, cotización y c
   assert.equal(h.calls.filter(call => call.path.endsWith('/pipeline')).length, 1);
   assert.ok(h.persisted().cotizaciones.every(quote => quote.vigente === false));
   await h.tick();
+  assert.equal(h.persisted().estadoPipeline, 'Prospecto Nuevo');
+  await act(async () => h.button('Verificar factibilidad').props.onClick());
   assert.equal(h.persisted().estadoPipeline, 'Factible');
-  assert.ok(h.calls.some(call => call.path.endsWith('/feasibility/tomodat')));
+  assert.equal(h.calls.filter(call => call.path.endsWith('/feasibility')).length, 1);
   assert.equal(h.button('Confirmar contratación'), undefined);
   await h.select(0, 1);
   await act(async () => h.button('Generar cotización').props.onClick());
@@ -258,7 +270,8 @@ test('Factible heredado sin coordenadas: la ficha consulta y el editor guarda el
 
   await act(async () => h.button('Editar prospecto').props.onClick());
   await h.tick();
-  assert.match(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  assert.match(h.text(), /Marca el domicilio en el mapa/);
+  assert.doesNotMatch(h.text(), /coordenadas|Latitud|Longitud/i);
   await act(async () => map.handlers.click({ latlng: { lat: -33.475, lng: -70.675 } }));
   await h.tick();
   assert.equal(h.persisted().latitud, null);
@@ -287,18 +300,48 @@ test('Factible heredado sin coordenadas fuera de cobertura queda No Factible al 
   assert.equal(h.button('Generar cotización'), undefined);
 });
 
-test('No Factible sin coordenadas conserva el mapa sin selección manual incluso al editar datos', async t => {
+test('No Factible sin coordenadas conserva el mapa en consulta y permite corregir en Editar', async t => {
   const h = await harness(t, { state: 'No Factible', canEdit: true, noLocation: true, outside: true, geocodeDisabled: true });
   const map = h.maps.at(-1);
   assert.equal(map.options.scrollWheelZoom, true);
-  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
-  await act(async () => h.button('Editar prospecto').props.onClick());
-  await h.tick();
   assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
   await act(async () => map.handlers.click({ latlng: { lat: -35, lng: -70.675 } }));
   await h.tick();
   assert.deepEqual(map.pins, []);
   assert.equal(h.calls.some(call => call.path.startsWith('/prospects/')), false);
+  await act(async () => h.button('Editar prospecto').props.onClick());
+  await h.tick();
+  assert.match(h.text(), /Marca el domicilio en el mapa/);
+  assert.doesNotMatch(h.text(), /coordenadas|Latitud|Longitud/i);
+  await act(async () => map.handlers.click({ latlng: { lat: -35, lng: -70.675 } }));
+  await h.tick();
+  assert.deepEqual(map.pins, [[-35, -70.675]]);
+  assert.equal(h.persisted().latitud, null);
+  await act(async () => h.button('Cancelar').props.onClick());
+  await h.tick();
+  assert.deepEqual(map.pins, []);
+  assert.equal(h.calls.some(call => call.path.startsWith('/prospects/')), false);
+});
+
+test('editar dirección reemplaza el punto y guarda la cobertura negativa al reabrir', async t => {
+  const h = await harness(t, { canEdit: true });
+  assert.equal(h.persisted().estadoPipeline, 'Factible');
+  await act(async () => h.button('Editar prospecto').props.onClick());
+  await h.address();
+  await h.changeField('Dirección', 'Avenida Grecia 2001', true);
+  h.outside(true);
+  await h.tick();
+  assert.match(h.text(), /Sin cobertura comercial/);
+  assert.equal(h.persisted().estadoPipeline, 'Factible');
+  await h.save();
+  const writes = h.calls.filter(call => call.path.startsWith('/prospects/'));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].body.ubicacion, { latitud: -33.467, longitud: -70.598 });
+  await h.remount();
+  assert.equal(h.persisted().direccion, 'Avenida Grecia 2001');
+  assert.equal(h.persisted().estadoPipeline, 'No Factible');
+  assert.deepEqual(h.maps.at(-1).pins, [[-33.467, -70.598]]);
+  assert.equal(h.button('Generar cotización'), undefined);
 });
 
 test('Cotizacion Enviada sin coordenadas no escribe ubicación desde el resumen: requiere Editar',async t=>{
@@ -307,7 +350,9 @@ test('Cotizacion Enviada sin coordenadas no escribe ubicación desde el resumen:
   await act(async()=>h.maps.at(-1).handlers.click({latlng:{lat:-33.475,lng:-70.675}}));await h.tick();
   assert.equal(h.calls.filter(c=>c.path.endsWith('/location')||c.path.includes('/feasibility')).length,0);
   await act(async()=>h.button('Editar prospecto').props.onClick());
-  assert.ok(h.tree.root.findAllByProps({placeholder:'-33.57'}).length>0,'al editar sí puede marcar el punto');
+  assert.doesNotMatch(h.text(), /coordenadas|Latitud|Longitud/i);
+  await act(async()=>h.maps.at(-1).handlers.click({latlng:{lat:-33.475,lng:-70.675}}));await h.tick();
+  assert.deepEqual(h.maps.at(-1).pins, [[-33.475, -70.675]]);
 });
 
 test('candidato automático en Editar: verifica cobertura y permite corregir antes de guardar',async t=>{
@@ -317,11 +362,8 @@ test('candidato automático en Editar: verifica cobertura y permite corregir ant
   await h.tick();
   assert.ok(h.calls.some(c=>c.path==='/coverage/check'&&c.body.latitud===-33.475),'la factibilidad viene de /coverage/check, no del geocodificador');
   assert.equal(h.persisted().latitud,null,'la sugerencia automática queda como borrador hasta guardar');
-  const coordinate=placeholder=>h.tree.root.findAllByProps({placeholder})[0];
-  assert.ok(coordinate('-33.57'),'al editar se puede corregir el punto');
-  await act(async()=>coordinate('-33.57').props.onChange({target:{value:'-33.48'}}));
-  await act(async()=>coordinate('-70.61').props.onChange({target:{value:'-70.68'}}));
-  await act(async()=>h.button('Ubicar punto').props.onClick());await h.tick();
+  assert.doesNotMatch(h.text(), /coordenadas|Latitud|Longitud/i);
+  await act(async()=>h.maps.at(-1).handlers.click({latlng:{lat:-33.48,lng:-70.68}}));await h.tick();
   await h.save();await h.tick();
   const saved=h.calls.filter(c=>/^\/prospects\/\d+$/.test(c.path)).at(-1);
   assert.deepEqual(saved.body.ubicacion,{latitud:-33.48,longitud:-70.68});
@@ -369,17 +411,42 @@ for(const state of ['Perdido','No Factible'])test('React bloquea '+state,async t
   assert.equal(h.button('Confirmar contratación'),undefined);
   assert.equal(h.button('Generar cotización'),undefined);
 });
-test('React: actualizar polígonos recalcula factibilidad, persiste el cambio y mantiene el punto guardado',async t=>{
+test('React: actualizar polígonos solo lee cobertura hasta verificar explícitamente',async t=>{
   const h=await harness(t,{state:'No Factible',outside:true});assert.deepEqual(h.optionIds(0),[]);
   assert.equal(h.maps[0].zones.length,1);assert.equal(h.maps[0].zones[0][0][1],1);
   await act(async()=>h.tiles[0].handlers.tileerror());assert.ok(h.text().includes('No se pudo cargar el mapa base'));
   const before=h.maps[0].pins.slice();h.outside(false);await h.refresh();
-  assert.deepEqual(h.maps[0].pins,before);assert.deepEqual(h.optionIds(0),[1,4]);
-  assert.equal(h.calls.filter(c=>c.path.endsWith('/feasibility/tomodat')).length,1);
-  await h.refresh();assert.equal(h.calls.filter(c=>c.path.endsWith('/feasibility/tomodat')).length,1,'no duplica auditorías sin cambios');
+  assert.deepEqual(h.maps[0].pins,before);assert.deepEqual(h.optionIds(0),[]);
+  assert.equal(h.persisted().estadoPipeline,'No Factible');
+  await h.remount();
+  assert.equal(h.calls.filter(c=>c.path.startsWith('/prospects/')).length,0);
+  const verify=h.button('Verificar factibilidad');
+  await act(async()=>{verify.props.onClick();verify.props.onClick();});
+  assert.equal(h.persisted().estadoPipeline,'Factible');
+  assert.deepEqual(h.optionIds(0),[1,4]);
+  await h.refresh();
+  assert.deepEqual(h.calls.filter(c=>c.path.startsWith('/prospects/')).map(c=>c.path),['/prospects/10/feasibility']);
   assert.equal(h.calls.filter(c=>c.path==='/coverage/geocode').length,0);
   await h.company(2);assert.equal(h.maps.at(-1).zones.length,1);assert.equal(h.maps.at(-1).zones[0][0][1],2);
   assert.deepEqual(h.optionIds(0),[2]);
+});
+
+test('React: consultar Factible con cobertura negativa o zona distinta no escribe', async t => {
+  const h = await harness(t, { canEdit: true, outside: true });
+  assert.equal(h.persisted().estadoPipeline, 'Factible');
+  assert.equal(h.button('Generar cotización'), undefined);
+  h.zone(1);
+  h.outside(false);
+  await h.refresh();
+  await h.remount();
+  const map = h.maps.at(-1);
+  assert.equal(map.options.scrollWheelZoom, true);
+  assert.doesNotMatch(h.text(), /Ingresar coordenadas|Marca el domicilio/);
+  await act(async () => map.handlers.click({ latlng: { lat: -35, lng: -70 } }));
+  await h.tick();
+  assert.deepEqual(map.pins, [[-35, -70.675]]);
+  assert.equal(h.persisted().idZonaPago ?? null, null);
+  assert.equal(h.calls.filter(call => call.path.startsWith('/prospects/') || call.path === '/coverage/geocode').length, 0);
 });
 
 test('React: una cotización previa no habilita contratar si la cobertura dejó de ser factible',async t=>{
