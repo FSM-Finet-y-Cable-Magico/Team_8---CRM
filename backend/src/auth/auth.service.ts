@@ -1,11 +1,12 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth.types';
-import { normalizeRoles } from '../common/roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { LoginDto } from './dto/login.dto';
+import { ConfigService } from '@nestjs/config';
+import { effectiveCrmRoles } from '../users/module-access';
 
 @Injectable()
 export class AuthService {
@@ -13,6 +14,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly auditService: AuditService,
+    @Optional() private readonly config: ConfigService = new ConfigService(),
   ) {}
 
   async login(dto: LoginDto, ipOrigen?: string | null) {
@@ -49,13 +51,15 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales invalidas');
     }
 
+    const roles = await effectiveCrmRoles(this.prisma, this.config, user.idUsuario, user.idEmpresa, user.usuarioRoles.map(r => r.rol.nombreRol));
+    if (!roles.length) throw new UnauthorizedException('La cuenta no tiene acceso al CRM');
     const payload: AuthUser = {
       versionSesion: user.versionSesion ?? 0,
       idUsuario: user.idUsuario,
       idEmpresa: user.idEmpresa ?? null,
       email: user.email ?? null,
       nombreCompleto: user.nombreCompleto,
-      roles: normalizeRoles(user.usuarioRoles.map((usuarioRol) => usuarioRol.rol.nombreRol)),
+      roles,
     };
 
     await this.prisma.usuario.update({

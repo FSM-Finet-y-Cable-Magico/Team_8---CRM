@@ -15,7 +15,7 @@ describe('GET historial usa autenticacion y roles reales, sin ruta S2S', () => {
     const module = await Test.createTestingModule({ controllers: [InstallationHistoryController], providers: [
       { provide: InstallationHistoryService, useValue: history },
       { provide: JwtService, useValue: { verifyAsync: verify } },
-      { provide: PrismaService, useValue: { usuario: { findUnique } } },
+      { provide: PrismaService, useValue: { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) }, usuario: { findUnique } } },
     ] }).compile();
     app = module.createNestApplication(); await app.init();
   });
@@ -43,6 +43,7 @@ describe('GET historial usa autenticacion y roles reales, sin ruta S2S', () => {
 describe('GET historial proyecta OT global sin activación ni correlación inventada', () => {
   let app: INestApplication;
   const prisma = {
+    usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) },
     usuario: { findUnique: jest.fn().mockResolvedValue({ idUsuario: 1, idEmpresa: 1, activo: true, versionSesion: 0,
       usuarioRoles: [{ rol: { nombreRol: 'Comercial' } }] }) },
     ordenTrabajo: { findMany: jest.fn().mockResolvedValue([{ idOt: 2, idEmpresa: 1, tipoOt: 'INSTALACION', estado: 'COMPLETADA',

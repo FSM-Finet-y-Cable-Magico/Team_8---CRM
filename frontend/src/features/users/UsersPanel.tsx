@@ -1,11 +1,13 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { api, apiErrorMessage, type Company, type Role, type UserRow } from '../../api';
+import { api, apiErrorMessage, type Company, type Role, type UserRow, type ModuleUserAccess, type UserModuleCatalog } from '../../api';
 import { Modal, StatusBadge } from '../../shared/components';
 import { ToastNotice } from '../../shared/components/ToastNotice';
 import { useTransientMessage } from '../../shared/hooks/useTransientMessage';
 
-const blank = { nombreCompleto: '', email: '', idEmpresa: '', roleId: '', activo: true };
+const blank = { nombreCompleto: '', email: '', idEmpresa: '', roleId: '', activo: true, nombreUsuario: '', rut: '' };
+const moduleLabel: Record<string, string> = { CRM: 'CRM', INVENTARIO: 'Inventario', TERRENO: 'Terreno' };
+const profileLabel: Record<string, string> = { ADMIN: 'Administrador', ADMIN_BODEGA: 'Administrador de bodega', TECNICO_TERRENO: 'Técnico', JEFE_TECNICO: 'Jefe técnico', TECNICO: 'Técnico' };
 type AccessMailStatus = 'sent' | 'not_configured' | 'failed' | 'simulated'
   | 'auth_failed' | 'connection_failed' | 'rejected' | 'delivery_unknown';
 type NoticeTone = 'success' | 'warning' | 'error';
@@ -46,7 +48,14 @@ export function UsersPanel({
   const [sendingAccess, setSendingAccess] = useState(false);
   const [rowBusy, setRowBusy] = useState<number | null>(null);
   const [deletedIds, setDeletedIds] = useState<number[]>([]);
+  const [catalog, setCatalog] = useState<UserModuleCatalog | null>(null);
+  const [grants, setGrants] = useState<ModuleUserAccess[]>([]);
+  const [adopting, setAdopting] = useState(false);
+  useEffect(() => { let mounted = true; void api.get<UserModuleCatalog>('/users/module-catalog').then(({ data }) => { if (mounted) setCatalog(data); }).catch(() => {}); return () => { mounted = false; }; }, []);
   const editedUser = typeof editing === 'number' ? users.find(row => row.idUsuario === editing) : undefined;
+  const central = Boolean(adopting || editedUser?.accesos !== undefined || catalog?.enabled && editing === 'new');
+  const needsAlias = grants.some(g => g.modulo === 'TERRENO');
+  const needsRut = grants.some(g => g.modulo === 'TERRENO' && g.perfil === 'TECNICO' || g.modulo === 'INVENTARIO' && g.perfil === 'TECNICO_TERRENO');
 
   function setStatus(message: string, tone: NoticeTone = 'success') {
     setNoticeTone(tone);
@@ -57,12 +66,15 @@ export function UsersPanel({
     clearStatus();
     setModalError('');
     setEditing(row?.idUsuario ?? 'new');
+    setAdopting(false);
+    setGrants(row?.accesos?.map(g => ({ ...g })) ?? []);
     setForm(row ? {
       nombreCompleto: row.nombreCompleto,
       email: row.email ?? '',
       idEmpresa: row.idEmpresa ? String(row.idEmpresa) : '',
       roleId: String(row.roles[0]?.idRol ?? ''),
       activo: row.activo !== false,
+      nombreUsuario: row.nombreUsuario ?? '', rut: row.rut ?? '',
     } : blank);
   }
 
@@ -82,7 +94,7 @@ export function UsersPanel({
       nombreCompleto: form.nombreCompleto.trim(),
       email: form.email.trim(),
       idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : undefined,
-      roleId: Number(form.roleId),
+      ...(central ? { accesos: grants.map(g => ({ ...g, idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : null })), accessVersion: editedUser?.accessVersion ?? 0, adoptLegacy: adopting, nombreUsuario: form.nombreUsuario || undefined, rut: form.rut || undefined } : { roleId: Number(form.roleId) }),
     };
 
     try {
@@ -97,13 +109,24 @@ export function UsersPanel({
         await api.patch(`/users/${editing}`, { ...data, activo: form.activo });
         setStatus('Usuario actualizado.');
       }
-      closeEditor();
+      setEditing(null);
+      setForm(blank);
       onUpdated();
     } catch (error) {
       setModalError(apiErrorMessage(error));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function revokeAccess(module: ModuleUserAccess['modulo']) {
+    if (!editedUser || busy) return;
+    setBusy(true); setModalError('');
+    try {
+      await api.delete(`/users/${editedUser.idUsuario}/accesses/${module}`, { data: { accessVersion: editedUser.accessVersion } });
+      setEditing(null); setStatus('Acceso retirado.'); onUpdated();
+    } catch (error) { setModalError(apiErrorMessage(error)); }
+    finally { setBusy(false); }
   }
 
   async function sendAccessLink(row: UserRow) {
@@ -182,7 +205,7 @@ export function UsersPanel({
                   <tr key={row.idUsuario} className={isActive || pending ? undefined : 'user-row-inactive'}>
                     <td>{row.nombreCompleto}</td>
                     <td>{row.email}</td>
-                    <td>{row.roles.map((role) => role.nombreRol).join(', ')}</td>
+                    <td>{row.accesos ? row.accesos.map(g => `${moduleLabel[g.modulo]} · ${profileLabel[g.perfil] ?? g.perfil}`).join(', ') || 'Sin accesos' : row.roles.map((role) => role.nombreRol).join(', ')}</td>
                     <td>{row.empresa ?? 'Todas'}</td>
                     <td>{pending ? <span className="status-badge warning">Pendiente de activación</span>
                       : <StatusBadge value={isActive ? 'Activo' : 'Inactivo'} />}</td>
@@ -225,9 +248,28 @@ export function UsersPanel({
           <div className="user-form-grid">
             <label>Nombre completo<input required maxLength={80} value={form.nombreCompleto} onChange={(event) => setForm({ ...form, nombreCompleto: event.target.value })} /></label>
             <label>Correo<input type="email" required maxLength={120} value={form.email} readOnly={editing !== 'new'} aria-readonly={editing !== 'new'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-            <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{role.nombreRol}</option>)}</select></label>
+            {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{role.nombreRol}</option>)}</select></label>}
             <label>Empresa<select value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">Todas (solo administrador)</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
           </div>
+
+          {editedUser && !central && catalog?.enabled && catalog.modules.length === 3 && catalog.modules.every(module => module.disponible) && <button type="button" className="secondary" onClick={() => { setAdopting(true); setGrants([]); }}>Gestionar accesos por módulo</button>}
+
+          {central && <div className="stack">
+            <fieldset className="user-module-accesses"><legend>Accesos</legend>
+              {catalog?.modules.map(module => {
+                const grant = grants.find(g => g.modulo === module.modulo);
+                return <div className="user-form-grid" key={module.modulo}>
+                  <label>{moduleLabel[module.modulo]}<select aria-label={`Perfil ${moduleLabel[module.modulo]}`} disabled={busy || !module.disponible} value={grant?.perfil ?? ''} onChange={event => {
+                    const perfil = event.target.value;
+                    setGrants(previous => [...previous.filter(g => g.modulo !== module.modulo), ...(perfil ? [{ modulo: module.modulo, perfil, idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : null }] : [])]);
+                  }}><option value="" disabled={Boolean(editedUser?.accesos?.some(g => g.modulo === module.modulo))}>Sin acceso</option>{module.perfiles.map(perfil => <option key={perfil} value={perfil}>{profileLabel[perfil] ?? perfil}</option>)}</select></label>
+                  {editedUser?.accesos?.some(g => g.modulo === module.modulo) && <button type="button" className="secondary compact" disabled={busy} onClick={() => void revokeAccess(module.modulo)}>Retirar acceso {moduleLabel[module.modulo]}</button>}
+                </div>;
+              })}
+            </fieldset>
+            {(needsAlias || form.nombreUsuario) && <label>Nombre de usuario<input required={needsAlias} pattern="[a-z0-9][a-z0-9._-]{2,49}" maxLength={50} readOnly={Boolean(editedUser?.nombreUsuario)} value={form.nombreUsuario} onChange={event => setForm({ ...form, nombreUsuario: event.target.value })} /></label>}
+            {(needsRut || form.rut) && <label>RUT del técnico<input required={needsRut} maxLength={12} readOnly={Boolean(editedUser?.rut)} value={form.rut} onChange={event => setForm({ ...form, rut: event.target.value })} /></label>}
+          </div>}
 
           {modalError && <p role="alert" className="alert">{modalError}</p>}
           <div className="user-modal-actions">
@@ -240,7 +282,7 @@ export function UsersPanel({
                 {sendingAccess ? 'Enviando…' : editedUser.accesoPendiente ? 'Reenviar activación' : 'Restablecer contraseña'}
               </button>
             )}
-            <button type="submit" disabled={busy || sendingAccess || !form.nombreCompleto.trim() || !form.roleId}>{busy ? 'Guardando…' : editing === 'new' ? 'Crear usuario' : 'Guardar'}</button>
+            <button type="submit" disabled={busy || sendingAccess || !form.nombreCompleto.trim() || (central ? !catalog?.enabled || (editing === 'new' || adopting) && !grants.length : !form.roleId)}>{busy ? 'Guardando…' : editing === 'new' ? 'Crear usuario' : 'Guardar'}</button>
           </div>
         </form>
       </Modal>

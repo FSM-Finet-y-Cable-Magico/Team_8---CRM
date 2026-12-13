@@ -1,10 +1,10 @@
-import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtAuthGuard } from './jwt-auth.guard';
 describe('Revocación de acceso', () => {
   const payload = { idUsuario: 1, versionSesion: 0, roles: ['Administrador'] };
   function setup(activo = true, versionSesion: number | null = 0, fechaEliminacion: Date | null = null) {
     const jwt = { verifyAsync: jest.fn().mockResolvedValue(payload) };
-    const db = { usuario: { findUnique: jest.fn().mockResolvedValue({ idUsuario: 1, activo, versionSesion, fechaEliminacion, usuarioRoles: [{ rol: { nombreRol: 'Comercial' } }] }) } };
+    const db = { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) }, usuario: { findUnique: jest.fn().mockResolvedValue({ idUsuario: 1, activo, versionSesion, fechaEliminacion, usuarioRoles: [{ rol: { nombreRol: 'Comercial' } }] }) } };
     const guard = new JwtAuthGuard(jwt as never, db as never);
     const request: any = { headers: { authorization: 'Bearer test' } };
     const context = { switchToHttp: () => ({ getRequest: () => request }) } as never;
@@ -34,5 +34,16 @@ describe('Revocación de acceso', () => {
     jwt.verifyAsync.mockRejectedValue(new Error('jwt expired'));
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
     expect(db.usuario.findUnique).not.toHaveBeenCalled();
+  });
+  it('rechaza una sesión de una cuenta gestionada sin acceso CRM aunque su JWT diga Administrador', async () => {
+    const { guard, context, db } = setup();
+    db.usuarioGestionAccesos.findUnique.mockResolvedValue({ version: 1, accesos: [{ modulo: 'TERRENO', perfil: 'ADMIN', idEmpresa: 1 }] } as never);
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('un error de concesiones responde 503 sin devolver los roles del JWT', async () => {
+    const { guard, context, db, request } = setup();
+    db.usuarioGestionAccesos.findUnique.mockRejectedValue(new Error('detalle privado'));
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(request.user).toBeUndefined();
   });
 });

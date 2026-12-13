@@ -1,12 +1,13 @@
-import { CanActivate, ExecutionContext, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, Optional, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AuthRequest, AuthUser } from '../auth.types';
 import { PrismaService } from '../../prisma/prisma.service';
-import { normalizeRoles } from '../roles';
+import { ConfigService } from '@nestjs/config';
+import { effectiveCrmRoles } from '../../users/module-access';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwtService: JwtService, private readonly prisma: PrismaService) {}
+  constructor(private readonly jwtService: JwtService, private readonly prisma: PrismaService, @Optional() private readonly config: ConfigService = new ConfigService()) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthRequest>();
@@ -36,8 +37,10 @@ export class JwtAuthGuard implements CanActivate {
     if (!user || user.activo === false || user.fechaEliminacion != null || (user.versionSesion ?? 0) !== (payload.versionSesion ?? 0)) {
       throw new UnauthorizedException('Token invalido o expirado');
     }
+    const roles = await effectiveCrmRoles(this.prisma, this.config, user.idUsuario, user.idEmpresa, user.usuarioRoles.map(r => r.rol.nombreRol));
+    if (!roles.length) throw new ForbiddenException('La cuenta no tiene acceso al CRM');
     request.user = { idUsuario: user.idUsuario, idEmpresa: user.idEmpresa, email: user.email, nombreCompleto: user.nombreCompleto,
-      roles: normalizeRoles(user.usuarioRoles.map(r => r.rol.nombreRol)), versionSesion: user.versionSesion ?? 0 };
+      roles, versionSesion: user.versionSesion ?? 0 };
     return true;
   }
 }
