@@ -20,7 +20,7 @@ describe('Imputaciones: rutas autenticadas y permisos vigentes', () => {
     const module = await Test.createTestingModule({ controllers: [InstallmentAllocationController], providers: [
       { provide: InstallmentAllocationService, useValue: service },
       { provide: JwtService, useValue: { verifyAsync: jest.fn(async (token: string) => { if (token !== 'qa-only') throw new Error(); return user(); }) } },
-      { provide: PrismaService, useValue: { usuario: { findUnique: jest.fn(async () => ({ ...user(role), activo: true, usuarioRoles: [{ rol: { nombreRol: role } }] })) } } },
+      { provide: PrismaService, useValue: { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) }, usuario: { findUnique: jest.fn(async () => ({ ...user(role), activo: true, usuarioRoles: [{ rol: { nombreRol: role } }] })) } } },
     ] }).compile();
     app = module.createNestApplication(); app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })); await app.init();
   });

@@ -11,6 +11,7 @@ function setup() {
   const target = { idUsuario: 2, activo: true, email: 'user@test.local', idEmpresa: 1, usuarioRoles: [{ rol: { nombreRol: 'Administrador' } }] };
   const db = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn(), rol: { findUnique: jest.fn().mockResolvedValue({ idRol: 2, nombreRol: 'Comercial' }) }, empresa: { findUnique: jest.fn().mockResolvedValue({ idEmpresa: 1 }) },
     usuario: { updateMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(target), findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({ idUsuario: 3 }), update: jest.fn().mockResolvedValue({ idUsuario: 2 }), delete: jest.fn().mockResolvedValue({ idUsuario: 2 }) }, usuarioRol: { create: jest.fn(), deleteMany: jest.fn() }, logAuditoria: { create: jest.fn() } };
+  Object.assign(db, { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) } });
   db.$transaction.mockImplementation(fn => fn(db));
   const mail = { sendUserAccessLink: jest.fn().mockResolvedValue({ status: 'sent' }) };
   return { db, target, mail, service: new UsersService(db as never, mail as never, { get: jest.fn() } as never) };

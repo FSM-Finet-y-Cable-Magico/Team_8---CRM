@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-export const CONTRACT_HASH = '745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a';
+export const CONTRACT_HASH = 'e709fe0d2953a9b154c28767edad3a04caf23a5820baf70d7e5b8ccbddf4f285';
 export const contractPath = new URL('../db/global/init-global.sql', import.meta.url);
 export function splitSql(text) {
   const parts = []; let start = 0, depth = 0, quote = false;
@@ -203,6 +203,6 @@ export function parseGlobalSchema(bytes = readFileSync(contractPath), verifyHash
   }
   for (const m of sql.matchAll(/CREATE (UNIQUE )?INDEX IF NOT EXISTS (\w+) ON (\w+) ([^;]+);/g)) indexes.push({ name:m[2], table:m[3], unique:Boolean(m[1]), definition:m[4], sql:m[0] });
   const counts = { tables:tables.length, columns:tables.reduce((n,t)=>n+t.columns.length,0), pk:tables.filter(t=>t.pk.length).length, fk:fks.length, checks:tables.reduce((n,t)=>n+t.checks.length,0), indexes:indexes.length };
-  if (verifyHash && (counts.tables!==96 || counts.columns!==988 || counts.pk!==96 || counts.fk!==230 || counts.checks!==63 || counts.indexes!==136)) throw new Error(`GLOBAL_PARSE_INCOMPLETE ${JSON.stringify(counts)}`);
+  if (verifyHash && (counts.tables!==98 || counts.columns!==994 || counts.pk!==98 || counts.fk!==233 || counts.checks!==66 || counts.indexes!==136)) throw new Error(`GLOBAL_PARSE_INCOMPLETE ${JSON.stringify(counts)}`);
   return { hash, tables, fks, indexes, counts };
 }

@@ -35,6 +35,45 @@ function fixture(){
  indexes:global.indexes.map(i=>({...i,definition:i.sql.replace(' IF NOT EXISTS','').replace(/;$/,''),primary:false,valid:true,ready:true})),
  sequences:global.tables.flatMap(t=>t.columns.filter(c=>c.serial).map(c=>({name:t.name+'_'+c.name+'_seq',type:c.type,increment:'1',cycle:false}))),migrations:[]};
 }
+
+test('SC-168 migration and canonical tables agree, including checks, keys and FK actions',()=>{
+ const migration=readFileSync(new URL('../backend/prisma/migrations/20261213000000_central_user_access/migration.sql',import.meta.url),'utf8');
+ const parsed=parseGlobalSchema(Buffer.from(migration.replaceAll('CREATE TABLE ','CREATE TABLE IF NOT EXISTS ')),false);
+ const names=['g8_usuario_gestion_accesos','g8_usuario_acceso_modulo'];
+ assert.deepEqual(parsed.tables.map(t=>t.name),names);
+ for(const name of names){
+  const expected=global.tables.find(t=>t.name===name),actual=parsed.tables.find(t=>t.name===name);
+  const shape=t=>({columns:t.columns.map(({name,type,nullable,default:value})=>({name,type,nullable,default:value})),pk:t.pk,
+   checks:t.checks.map(c=>({name:c.name,definition:normalizeCheckExpression(c.definition)}))});
+  assert.deepEqual(shape(actual),shape(expected));
+ }
+ const keys=source=>source.fks.filter(f=>names.includes(f.table)).map(({sql,...fk})=>fk);
+ assert.equal(parsed.fks.length,3);
+ assert.deepEqual(keys(parsed),keys(global));
+ assert.ok(parsed.fks.every(f=>f.onDelete==='NO ACTION'&&f.onUpdate==='NO ACTION'));
+});
+
+test('SC-168 missing columns, primary keys, FK actions and physical checks still block verification',()=>{
+ const prisma=readFileSync(new URL('../backend/prisma/schema.prisma',import.meta.url),'utf8');
+ for(const name of ['g8_usuario_gestion_accesos','g8_usuario_acceso_modulo']){
+  const table=global.tables.find(t=>t.name===name);
+  for(const column of table.columns){
+   const missing=structuredClone(global);
+   missing.tables.find(t=>t.name===name).columns=table.columns.filter(c=>c.name!==column.name);
+   assert.ok(blockingPrismaDifferences(auditPrisma(prisma,missing)).some(r=>r.table===name&&r.column===column.name&&r.status==='PRISMA_ONLY'));
+  }
+  const noPk=structuredClone(global);noPk.tables.find(t=>t.name===name).pk=[];
+  assert.ok(blockingPrismaDifferences(auditPrisma(prisma,noPk)).some(r=>r.table===name&&r.column==='PRIMARY KEY'&&r.status==='INDEX_MISMATCH'));
+ }
+ for(const fk of global.fks.filter(f=>f.table.startsWith('g8_usuario_'))){
+  const wrong=structuredClone(global);wrong.fks.find(f=>f.name===fk.name).onUpdate='CASCADE';
+  assert.ok(blockingPrismaDifferences(auditPrisma(prisma,wrong)).some(r=>r.table===fk.table&&r.status==='FK_MISMATCH'&&r.prisma));
+ }
+ for(const check of global.tables.filter(t=>t.name.startsWith('g8_usuario_')).flatMap(t=>t.checks.map(c=>({table:t.name,name:c.name})))){
+  const actual=fixture();actual.constraints=actual.constraints.filter(c=>!(c.kind==='c'&&c.table===check.table&&c.name===check.name));
+  assert.equal(compareCatalog(global,actual).status,'FAIL');
+ }
+});
 const postgres18Checks = [
  {table:'tax_emission_intent',name:'tax_intent_environment_check',observed:"CHECK (ambiente::text = ANY (ARRAY['sandbox'::character varying, 'production'::character varying]::text[]))"},
  {table:'tax_emission_intent',name:'tax_intent_type_check',observed:'CHECK (tipo_dte = ANY (ARRAY[33, 34, 39, 41]))'},
@@ -57,7 +96,7 @@ const postgres18PartialIndexes = [
  {table:'tax_emission_intent',name:'tax_intent_email_pending_idx',observed:"CREATE INDEX tax_intent_email_pending_idx ON public.tax_emission_intent USING btree (id_empresa, email_estado, fecha_proximo_email) WHERE ((estado)::text = 'GENERADO'::text)"},
 ];
 test('canonical hash and all objects parsed, SQL expressions stay intact',()=>{
- assert.deepEqual(global.counts,{tables:96,columns:988,pk:96,fk:230,checks:63,indexes:136});
+ assert.deepEqual(global.counts,{tables:98,columns:994,pk:98,fk:233,checks:66,indexes:136});
  const taxIntent=global.tables.find(table=>table.name==='tax_emission_intent');
  assert.ok(taxIntent);
  assert.equal(taxIntent.columns.length,28);

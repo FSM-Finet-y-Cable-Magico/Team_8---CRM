@@ -47,7 +47,7 @@ describe('TK02 contrato HTTP CRM → G1', () => {
       imports: [JwtModule.register({ secret: randomBytes(32).toString('hex') })],
       controllers: [G1IntegrationController],
       providers: [G1InventoryService, JwtAuthGuard, RolesGuard,
-        { provide: PrismaService, useValue: { usuario: { findUnique: jest.fn(async ({ where }) => users.get(where.idUsuario)) } } },
+        { provide: PrismaService, useValue: { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) }, usuario: { findUnique: jest.fn(async ({ where }) => users.get(where.idUsuario)) } } },
         { provide: AuditService, useValue: audit }, { provide: G1_INVENTORY_CLIENT, useValue: client },
         { provide: G1ActivationService, useValue: {} }],
     }).compile();

@@ -14,6 +14,7 @@ model Empresa {
   rutEmpresa                 String?                      @unique @map("rut_empresa") @db.VarChar(12)
   esquemaDb                  String?                      @map("esquema_db") @db.VarChar(50)
   usuarios                   Usuario[]
+  accesosUsuarios             UsuarioAccesoModulo[]
   clientes                   Cliente[]
   prospectos                 Prospecto[]
   planes                     Plan[]
@@ -45,6 +46,10 @@ model Usuario {
   idEmpresa                        Int?                         @map("id_empresa")
   nombreCompleto                   String                       @map("nombre_completo") @db.VarChar(150)
   nombreUsuario                    String?                      @unique @map("nombre_usuario") @db.VarChar(50)
+  rut                              String?                      @db.VarChar(12)
+  debeCambiarPassword               Boolean?                     @map("debe_cambiar_password")
+  bloqueadoHasta                    DateTime?                    @map("bloqueado_hasta") @db.Timestamptz(6)
+  gestionAccesos                    UsuarioGestionAccesos?
   email                            String?                      @unique @db.VarChar(150)
   passwordHash                     String                       @map("password_hash") @db.VarChar(255)
   versionSesion                    Int?                         @default(0) @map("version_sesion")
@@ -74,6 +79,25 @@ model Usuario {
   documentosTributariosRegistrados DocumentoTributarioExterno[]
 
   @@map("usuario")
+}
+
+model UsuarioGestionAccesos {
+  idUsuario Int @id @map("id_usuario")
+  version Int @default(1)
+  usuario Usuario @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction, onUpdate: NoAction)
+  accesos UsuarioAccesoModulo[]
+  @@map("g8_usuario_gestion_accesos")
+}
+
+model UsuarioAccesoModulo {
+  idUsuario Int @map("id_usuario")
+  modulo String @db.VarChar(20)
+  perfil String @db.VarChar(40)
+  idEmpresa Int? @map("id_empresa")
+  gestion UsuarioGestionAccesos @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction, onUpdate: NoAction)
+  empresa Empresa? @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction)
+  @@id([idUsuario, modulo])
+  @@map("g8_usuario_acceso_modulo")
 }
 
 model Rol {

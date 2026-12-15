@@ -1,4 +1,4 @@
-// Generated from init-global.sql SHA256 745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a; no seeds or credentials.
+// Generated from init-global.sql SHA256 e709fe0d2953a9b154c28767edad3a04caf23a5820baf70d7e5b8ccbddf4f285; no seeds or credentials.
 export const GLOBAL_COLUMNS = [
   {
     "table": "empresa",
@@ -5925,6 +5925,42 @@ export const GLOBAL_COLUMNS = [
   {
     "table": "imputacion_cuota",
     "name": "id_original",
+    "type": "integer",
+    "nullable": true
+  },
+  {
+    "table": "g8_usuario_gestion_accesos",
+    "name": "id_usuario",
+    "type": "integer",
+    "nullable": false
+  },
+  {
+    "table": "g8_usuario_gestion_accesos",
+    "name": "version",
+    "type": "integer",
+    "nullable": false
+  },
+  {
+    "table": "g8_usuario_acceso_modulo",
+    "name": "id_usuario",
+    "type": "integer",
+    "nullable": false
+  },
+  {
+    "table": "g8_usuario_acceso_modulo",
+    "name": "modulo",
+    "type": "varchar(20)",
+    "nullable": false
+  },
+  {
+    "table": "g8_usuario_acceso_modulo",
+    "name": "perfil",
+    "type": "varchar(40)",
+    "nullable": false
+  },
+  {
+    "table": "g8_usuario_acceso_modulo",
+    "name": "id_empresa",
     "type": "integer",
     "nullable": true
   }
