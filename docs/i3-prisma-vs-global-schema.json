@@ -1,9 +1,9 @@
 {
-  "contractHash": "745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a",
-  "modeledTables": 63,
+  "contractHash": "e709fe0d2953a9b154c28767edad3a04caf23a5820baf70d7e5b8ccbddf4f285",
+  "modeledTables": 65,
   "summary": {
-    "MATCH": 939,
-    "COLUMN_GLOBAL_ONLY": 35,
+    "MATCH": 953,
+    "COLUMN_GLOBAL_ONLY": 32,
     "OWNER_EXTERNAL": 325,
     "INDEX_MISMATCH": 53,
     "FK_MISMATCH": 65
@@ -143,6 +143,48 @@
       },
       "global": {
         "type": "varchar(50)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "usuario",
+      "column": "rut",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "varchar(12)",
+        "nullable": true
+      },
+      "global": {
+        "type": "varchar(12)",
+        "nullable": true
+      }
+    },
+    {
+      "table": "usuario",
+      "column": "debe_cambiar_password",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "boolean",
+        "nullable": true
+      },
+      "global": {
+        "type": "boolean",
+        "nullable": true
+      }
+    },
+    {
+      "table": "usuario",
+      "column": "bloqueado_hasta",
+      "owner": "COMPARTIDO",
+      "status": "MATCH",
+      "prisma": {
+        "type": "timestamptz",
+        "nullable": true
+      },
+      "global": {
+        "type": "timestamptz",
         "nullable": true
       }
     },
@@ -364,6 +406,158 @@
         "unique": true
       },
       "global": null
+    },
+    {
+      "table": "g8_usuario_gestion_accesos",
+      "column": "id_usuario",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "integer",
+        "nullable": false
+      },
+      "global": {
+        "type": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "table": "g8_usuario_gestion_accesos",
+      "column": "version",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "integer",
+        "nullable": false
+      },
+      "global": {
+        "type": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "table": "g8_usuario_gestion_accesos",
+      "column": "PRIMARY KEY",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": [
+        "id_usuario"
+      ],
+      "global": [
+        "id_usuario"
+      ]
+    },
+    {
+      "table": "g8_usuario_gestion_accesos",
+      "column": "FK:usuario",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      },
+      "global": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "id_usuario",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "integer",
+        "nullable": false
+      },
+      "global": {
+        "type": "integer",
+        "nullable": false
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "modulo",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "varchar(20)",
+        "nullable": false
+      },
+      "global": {
+        "type": "varchar(20)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "perfil",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "varchar(40)",
+        "nullable": false
+      },
+      "global": {
+        "type": "varchar(40)",
+        "nullable": false
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "id_empresa",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "type": "integer",
+        "nullable": true
+      },
+      "global": {
+        "type": "integer",
+        "nullable": true
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "PRIMARY KEY",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": [
+        "id_usuario",
+        "modulo"
+      ],
+      "global": [
+        "id_usuario",
+        "modulo"
+      ]
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "FK:gestion",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      },
+      "global": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      }
+    },
+    {
+      "table": "g8_usuario_acceso_modulo",
+      "column": "FK:empresa",
+      "owner": "G8 (coordinar columnas compartidas)",
+      "status": "MATCH",
+      "prisma": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      },
+      "global": {
+        "onDelete": "NO ACTION",
+        "onUpdate": "NO ACTION"
+      }
     },
     {
       "table": "rol",
@@ -13018,39 +13212,6 @@
       "prisma": null,
       "global": {
         "type": "smallint",
-        "nullable": true
-      }
-    },
-    {
-      "table": "usuario",
-      "column": "bloqueado_hasta",
-      "owner": "COMPARTIDO",
-      "status": "COLUMN_GLOBAL_ONLY",
-      "prisma": null,
-      "global": {
-        "type": "timestamptz",
-        "nullable": true
-      }
-    },
-    {
-      "table": "usuario",
-      "column": "debe_cambiar_password",
-      "owner": "COMPARTIDO",
-      "status": "COLUMN_GLOBAL_ONLY",
-      "prisma": null,
-      "global": {
-        "type": "boolean",
-        "nullable": true
-      }
-    },
-    {
-      "table": "usuario",
-      "column": "rut",
-      "owner": "COMPARTIDO",
-      "status": "COLUMN_GLOBAL_ONLY",
-      "prisma": null,
-      "global": {
-        "type": "varchar(12)",
         "nullable": true
       }
     },

@@ -14,6 +14,7 @@ model Empresa {
   rutEmpresa                 String?                      @unique @map("rut_empresa") @db.VarChar(12)
   esquemaDb                  String?                      @map("esquema_db") @db.VarChar(50)
   usuarios                   Usuario[]
+  accesosUsuarios             UsuarioAccesoModulo[]
   clientes                   Cliente[]
   prospectos                 Prospecto[]
   planes                     Plan[]
@@ -83,7 +84,7 @@ model Usuario {
 model UsuarioGestionAccesos {
   idUsuario Int @id @map("id_usuario")
   version Int @default(1)
-  usuario Usuario @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction)
+  usuario Usuario @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction, onUpdate: NoAction)
   accesos UsuarioAccesoModulo[]
   @@map("g8_usuario_gestion_accesos")
 }
@@ -93,7 +94,8 @@ model UsuarioAccesoModulo {
   modulo String @db.VarChar(20)
   perfil String @db.VarChar(40)
   idEmpresa Int? @map("id_empresa")
-  gestion UsuarioGestionAccesos @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction)
+  gestion UsuarioGestionAccesos @relation(fields: [idUsuario], references: [idUsuario], onDelete: NoAction, onUpdate: NoAction)
+  empresa Empresa? @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction)
   @@id([idUsuario, modulo])
   @@map("g8_usuario_acceso_modulo")
 }

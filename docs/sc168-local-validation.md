@@ -28,3 +28,9 @@ Estas comprobaciones preceden a la publicación de la rama para revisión con Je
 Se añadió el contrato exacto de G3 en `sc168-terreno-contract.md`, incluida la validación de canales en tiempo real y la distinción entre empresa base y selección de empresa de TERRENO/ADMIN. La implementación CRM incorpora revisión explícita de cuentas heredadas con ID y contraseña conservados, bloqueada hasta preparar todos los consumidores. La limpieza de marcas temporales también se mantiene para cuentas gestionadas cuando se suspenden nuevas escrituras centrales.
 
 Validación de esta continuación: 3 suites dirigidas de backend, 47 pruebas pasan; formulario, 9 pruebas pasan; TypeScript backend y frontend, salida 0. No se repitió la regresión completa ni se ejecutaron pruebas en paneles FSM. La integración, permisos SQL y despliegue siguen pendientes.
+
+## Corrección del contrato en CI — 15-12-2026
+
+El PR falló antes de compilar, en `scripts/global-schema.test.mjs`: las tablas SC-168 de Prisma no estaban declaradas en `db/global/init-global.sql`. Se incorporaron al contrato, se actualizaron el hash y los conteos, y se regeneraron los artefactos de auditoría y readiness. También se hicieron explícitas las acciones `NO ACTION` de las FK para alinear Prisma, migración y contrato físico.
+
+Las pruebas del esquema incluyen ahora paridad de columnas, nulabilidad, valores predeterminados, PK, FK y CHECK entre la migración SC-168 y el contrato. Las pruebas negativas mantienen el bloqueo ante columnas/PK/CHECK ausentes o acciones FK distintas. No se cambió la política de diferencias permitidas ni se omitió ningún control de CI. Esto no ejecuta la migración en una base real.

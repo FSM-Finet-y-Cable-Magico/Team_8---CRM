@@ -1,10 +1,10 @@
 # Proyección Prisma G8 frente al contrato global
 
-Hash canónico: 745e4af1f46c27fc458d32b9385a9e7dcdb1b79e9424c84e91df0f5d8f12475a. Modelos G8: 63.
+Hash canónico: e709fe0d2953a9b154c28767edad3a04caf23a5820baf70d7e5b8ccbddf4f285. Modelos G8: 65.
 
 Prisma es una proyección; los objetos globales no modelados se conservan. OWNER_EXTERNAL significa fuera de la proyección; ownership funcional se indica por separado. FK_MISMATCH con Prisma null significa relación física fuera de la proyección (se conserva en PostgreSQL). INDEX_MISMATCH con Prisma null significa índice global no modelado (incluye parciales/expresiones); conservarlo, jamás usar db push para quitarlo. El contrato vigente incluye integracion_activacion_g1.payload_snapshot, solicitud_instalacion_integracion con definición G3 confirmada y la propuesta coordinada G2 de plan de interés, metadatos de pago/comprobante y resultado WiFi idempotente. Tambien incorpora el estado final de tax_emission_intent, tax_payment_job y la extension Meta de log_notificacion; los indices parciales se conservan aunque Prisma no pueda declararlos. Los default y checks SQL se validan en el verificador físico, no se infieren de @default de aplicación.
 
-Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrato anterior. Después: {"MATCH":939,"COLUMN_GLOBAL_ONLY":35,"OWNER_EXTERNAL":325,"INDEX_MISMATCH":53,"FK_MISMATCH":65}.
+Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrato anterior. Después: {"MATCH":953,"COLUMN_GLOBAL_ONLY":32,"OWNER_EXTERNAL":325,"INDEX_MISMATCH":53,"FK_MISMATCH":65}.
 
 |Tabla|Objeto|Owner|Estado|Prisma|Global|
 |---|---|---|---|---|---|
@@ -18,6 +18,9 @@ Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrat
 |usuario|id_empresa|COMPARTIDO|MATCH|{"type":"integer","nullable":true}|{"type":"integer","nullable":true}|
 |usuario|nombre_completo|COMPARTIDO|MATCH|{"type":"varchar(150)","nullable":false}|{"type":"varchar(150)","nullable":false}|
 |usuario|nombre_usuario|COMPARTIDO|MATCH|{"type":"varchar(50)","nullable":true}|{"type":"varchar(50)","nullable":true}|
+|usuario|rut|COMPARTIDO|MATCH|{"type":"varchar(12)","nullable":true}|{"type":"varchar(12)","nullable":true}|
+|usuario|debe_cambiar_password|COMPARTIDO|MATCH|{"type":"boolean","nullable":true}|{"type":"boolean","nullable":true}|
+|usuario|bloqueado_hasta|COMPARTIDO|MATCH|{"type":"timestamptz","nullable":true}|{"type":"timestamptz","nullable":true}|
 |usuario|email|COMPARTIDO|MATCH|{"type":"varchar(150)","nullable":true}|{"type":"varchar(150)","nullable":true}|
 |usuario|password_hash|COMPARTIDO|MATCH|{"type":"varchar(255)","nullable":false}|{"type":"varchar(255)","nullable":false}|
 |usuario|version_sesion|COMPARTIDO|MATCH|{"type":"integer","nullable":true}|{"type":"integer","nullable":true}|
@@ -34,6 +37,17 @@ Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrat
 |usuario|INDEX:nombre_usuario|COMPARTIDO|MATCH|{"columns":["nombre_usuario"],"unique":true}|null|
 |usuario|INDEX:email|COMPARTIDO|MATCH|{"columns":["email"],"unique":true}|null|
 |usuario|INDEX:enlace_acceso_hash|COMPARTIDO|MATCH|{"columns":["enlace_acceso_hash"],"unique":true}|null|
+|g8_usuario_gestion_accesos|id_usuario|G8 (coordinar columnas compartidas)|MATCH|{"type":"integer","nullable":false}|{"type":"integer","nullable":false}|
+|g8_usuario_gestion_accesos|version|G8 (coordinar columnas compartidas)|MATCH|{"type":"integer","nullable":false}|{"type":"integer","nullable":false}|
+|g8_usuario_gestion_accesos|PRIMARY KEY|G8 (coordinar columnas compartidas)|MATCH|["id_usuario"]|["id_usuario"]|
+|g8_usuario_gestion_accesos|FK:usuario|G8 (coordinar columnas compartidas)|MATCH|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|
+|g8_usuario_acceso_modulo|id_usuario|G8 (coordinar columnas compartidas)|MATCH|{"type":"integer","nullable":false}|{"type":"integer","nullable":false}|
+|g8_usuario_acceso_modulo|modulo|G8 (coordinar columnas compartidas)|MATCH|{"type":"varchar(20)","nullable":false}|{"type":"varchar(20)","nullable":false}|
+|g8_usuario_acceso_modulo|perfil|G8 (coordinar columnas compartidas)|MATCH|{"type":"varchar(40)","nullable":false}|{"type":"varchar(40)","nullable":false}|
+|g8_usuario_acceso_modulo|id_empresa|G8 (coordinar columnas compartidas)|MATCH|{"type":"integer","nullable":true}|{"type":"integer","nullable":true}|
+|g8_usuario_acceso_modulo|PRIMARY KEY|G8 (coordinar columnas compartidas)|MATCH|["id_usuario","modulo"]|["id_usuario","modulo"]|
+|g8_usuario_acceso_modulo|FK:gestion|G8 (coordinar columnas compartidas)|MATCH|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|
+|g8_usuario_acceso_modulo|FK:empresa|G8 (coordinar columnas compartidas)|MATCH|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|{"onDelete":"NO ACTION","onUpdate":"NO ACTION"}|
 |rol|id_rol|COMPARTIDO|MATCH|{"type":"integer","nullable":false}|{"type":"integer","nullable":false}|
 |rol|nombre_rol|COMPARTIDO|MATCH|{"type":"varchar(50)","nullable":false}|{"type":"varchar(50)","nullable":false}|
 |rol|descripcion|COMPARTIDO|MATCH|{"type":"text","nullable":true}|{"type":"text","nullable":true}|
@@ -948,9 +962,6 @@ Antes: ver i3-prisma-vs-global-before.json como evidencia histórica del contrat
 |imputacion_cuota|INDEX:id_cuota|G8 (coordinar columnas compartidas)|MATCH|{"columns":["id_cuota"],"unique":false}|null|
 |imputacion_cuota|INDEX:id_original|G8 (coordinar columnas compartidas)|MATCH|{"columns":["id_original"],"unique":false}|null|
 |empresa|umbral_desconexion_min|COMPARTIDO|COLUMN_GLOBAL_ONLY|null|{"type":"smallint","nullable":true}|
-|usuario|bloqueado_hasta|COMPARTIDO|COLUMN_GLOBAL_ONLY|null|{"type":"timestamptz","nullable":true}|
-|usuario|debe_cambiar_password|COMPARTIDO|COLUMN_GLOBAL_ONLY|null|{"type":"boolean","nullable":true}|
-|usuario|rut|COMPARTIDO|COLUMN_GLOBAL_ONLY|null|{"type":"varchar(12)","nullable":true}|
 |asignacion_equipo_servicio|id_asignacion|G1|OWNER_EXTERNAL|null|{"type":"integer","nullable":false}|
 |asignacion_equipo_servicio|id_unidad|G1|OWNER_EXTERNAL|null|{"type":"integer","nullable":false}|
 |asignacion_equipo_servicio|id_empresa|G1|OWNER_EXTERNAL|null|{"type":"integer","nullable":false}|

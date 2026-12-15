@@ -2674,3 +2674,25 @@ DO $$ BEGIN ALTER TABLE operacion_imputacion_cuota ADD CONSTRAINT operacion_impu
 DO $$ BEGIN ALTER TABLE imputacion_cuota ADD CONSTRAINT imputacion_cuota_id_operacion_fkey FOREIGN KEY (id_operacion) REFERENCES operacion_imputacion_cuota (id_operacion) ON DELETE RESTRICT ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE imputacion_cuota ADD CONSTRAINT imputacion_cuota_id_cuota_fkey FOREIGN KEY (id_cuota) REFERENCES cuota_convenio_pago (id_cuota) ON DELETE RESTRICT ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE imputacion_cuota ADD CONSTRAINT imputacion_cuota_id_original_fkey FOREIGN KEY (id_original) REFERENCES imputacion_cuota (id_imputacion) ON DELETE RESTRICT ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- SC-168: explicit module grants. Contract only; deploy the additive migration
+-- through the coordinated release. No accounts, roles or historical IDs change.
+CREATE TABLE IF NOT EXISTS g8_usuario_gestion_accesos (
+  id_usuario integer PRIMARY KEY,
+  version integer NOT NULL DEFAULT 1,
+  CONSTRAINT g8_usuario_gestion_accesos_version_check CHECK (version > 0)
+);
+CREATE TABLE IF NOT EXISTS g8_usuario_acceso_modulo (
+  id_usuario integer NOT NULL,
+  modulo varchar(20) NOT NULL,
+  perfil varchar(40) NOT NULL,
+  id_empresa integer,
+  PRIMARY KEY (id_usuario, modulo),
+  CONSTRAINT g8_usuario_acceso_modulo_perfil_check CHECK ((modulo = 'CRM' AND perfil IN ('Administrador','Comercial','Soporte'))
+      OR (modulo = 'INVENTARIO' AND perfil IN ('ADMIN','ADMIN_BODEGA','TECNICO_TERRENO'))
+      OR (modulo = 'TERRENO' AND perfil IN ('ADMIN','JEFE_TECNICO','TECNICO'))),
+  CONSTRAINT g8_usuario_acceso_modulo_empresa_check CHECK (id_empresa IS NOT NULL OR (modulo = 'CRM' AND perfil = 'Administrador'))
+);
+DO $$ BEGIN ALTER TABLE g8_usuario_gestion_accesos ADD CONSTRAINT g8_usuario_gestion_accesos_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES usuario (id_usuario) ON DELETE NO ACTION ON UPDATE NO ACTION; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN ALTER TABLE g8_usuario_acceso_modulo ADD CONSTRAINT g8_usuario_acceso_modulo_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES g8_usuario_gestion_accesos (id_usuario) ON DELETE NO ACTION ON UPDATE NO ACTION; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN ALTER TABLE g8_usuario_acceso_modulo ADD CONSTRAINT g8_usuario_acceso_modulo_id_empresa_fkey FOREIGN KEY (id_empresa) REFERENCES empresa (id_empresa) ON DELETE NO ACTION ON UPDATE NO ACTION; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
