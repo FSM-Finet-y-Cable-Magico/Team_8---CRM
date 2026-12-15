@@ -52,6 +52,10 @@ export type Role = {
 };
 
 export type UserRow = {
+  nombreUsuario?: string | null;
+  rut?: string | null;
+  accessVersion?: number;
+  accesos?: ModuleUserAccess[];
   idEmpresa: number | null;
   idUsuario: number;
   nombreCompleto: string;
@@ -61,6 +65,9 @@ export type UserRow = {
   empresa: string | null;
   roles: Role[];
 };
+
+export type ModuleUserAccess = { modulo: 'CRM' | 'INVENTARIO' | 'TERRENO'; perfil: string; idEmpresa: number | null };
+export type UserModuleCatalog = { enabled: boolean; modules: { modulo: ModuleUserAccess['modulo']; perfiles: string[]; disponible: boolean }[] };
 
 export type Prospect = {
   ubicacionInstalacion?: { direccion: string | null; comuna: string | null; ciudad: string | null; fuenteComuna: string | null };

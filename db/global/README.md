@@ -2,8 +2,9 @@
 
 `init-global.sql` es el contrato físico canónico de PostgreSQL compartido por G1, G2, G3/Ops y G8. No contiene datos ni seeds.
 
-- SHA-256 vigente en esta rama: `8b744395f2d067592b61f70e09e74f263b2656a8cacb44cbac5e492d85b6ed1e`.
-- 96 tablas, 982 columnas, 96 PK, 230 FK, 63 checks y 132 índices explícitos.
+- SHA-256 vigente en esta rama: `e709fe0d2953a9b154c28767edad3a04caf23a5820baf70d7e5b8ccbddf4f285`.
+- 98 tablas, 994 columnas, 98 PK, 233 FK, 66 checks y 136 índices explícitos.
+- SC-168 incorpora las dos tablas de concesiones y tres FK con `NO ACTION` en borrado y actualización, iguales a la migración aditiva. Publicar el contrato no aplica esa migración a ninguna base.
 - Incluye F3 manual (04-11-2026), autorizado únicamente para desarrollo/QA: dos tablas G8, sin modificar tablas financieras existentes. No implica que la base compartida esté migrada.
 - `db/final/init.sql` es un snapshot histórico de G8 y no representa el contrato global vigente.
 

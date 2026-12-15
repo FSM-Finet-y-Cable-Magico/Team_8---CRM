@@ -66,6 +66,7 @@ function persistence(customerStatus = 'Moroso') {
     }),
   }]));
   const db = models(state);
+  db.usuarioGestionAccesos = { findUnique: jest.fn().mockResolvedValue(null) };
   // La lectura histórica vigente consulta cierre_equipos, no inventario físico.
   db.$queryRaw = jest.fn(async (strings: TemplateStringsArray) => {
     if (!strings.join('').includes('FROM public.categoria_falla AS c')) return [];

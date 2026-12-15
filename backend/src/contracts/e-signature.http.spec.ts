@@ -81,7 +81,7 @@ describe('Rutas internas con JWT y roles reales', () => {
     create: jest.fn().mockResolvedValue({ enabled: true }), cancel: jest.fn(), signedPdf: jest.fn() };
   const user = { idUsuario: 1, idEmpresa: 1, versionSesion: 0, activo: true,
     email: null, nombreCompleto: 'Operador ficticio', usuarioRoles: [{ rol: { nombreRol: 'Comercial' } }] };
-  const db = { usuario: { findUnique: jest.fn().mockResolvedValue(user) } };
+  const db = { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null) }, usuario: { findUnique: jest.fn().mockResolvedValue(user) } };
   beforeEach(async () => {
     const module = await Test.createTestingModule({ controllers: [ContractSignatureController],
       providers: [{ provide: JwtService, useValue: jwt }, { provide: PrismaService, useValue: db },

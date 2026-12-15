@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Header, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
-import { CompleteUserAccessDto, CreateUserDto, SaveUserDto, UserStatusDto } from './dto/save-user.dto';
+import { CompleteUserAccessDto, CreateUserDto, SaveUserDto, UserStatusDto, RevokeModuleDto } from './dto/save-user.dto';
 import { AuthUser } from '../common/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -16,8 +16,16 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  list() {
-    return this.usersService.list();
+  list(@CurrentUser() user: AuthUser) {
+    return this.usersService.list(user);
+  }
+
+  @Get('module-catalog')
+  moduleCatalog() { return this.usersService.moduleCatalog(); }
+
+  @Delete(':id/accesses/:module')
+  revoke(@Param('id', ParseIntPipe) id: number, @Param('module') module: string, @Body() dto: RevokeModuleDto, @CurrentUser() user: AuthUser) {
+    return this.usersService.revokeModule(id, module, dto.accessVersion, user);
   }
 
   @Post()
