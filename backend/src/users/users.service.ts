@@ -9,7 +9,7 @@ import { MailDeliveryError, MailService } from '../mail/mail.service';
 import { AuthUser } from '../common/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { centralAccessEnabled, effectiveCrmRoles, enabledUserModules, managedIdentity } from './module-access';
-import { MODULE_PROFILES, normalizeStaffRut, validateGrants } from './module-access.policy';
+import { isRetiredRole, MODULE_PROFILES, normalizeStaffRut, validateGrants } from './module-access.policy';
 
 const clearAccessLink = { enlaceAccesoHash: null, enlaceAccesoVence: null };
 const accessHash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -81,10 +81,11 @@ export class UsersService {
     }));
   }
 
-  roles() {
-    return this.prisma.rol.findMany({
+  async roles() {
+    const roles = await this.prisma.rol.findMany({
       orderBy: { idRol: 'asc' },
     });
+    return roles.filter(role => !isRetiredRole(role.nombreRol));
   }
 
   moduleCatalog() {
@@ -107,7 +108,6 @@ export class UsersService {
     const company = dto.idEmpresa ?? null;
     this.assertScope(actor, company);
     const grants = (dto.accesos ?? []).map(g => ({ ...g, idEmpresa: g.idEmpresa ?? null }));
-    validateGrants(grants, company, enabledUserModules(this.config));
     if (id === null && !grants.length) throw new BadRequestException('Selecciona al menos un acceso');
     const needsAlias = grants.some(g => g.modulo === 'TERRENO');
     if (needsAlias && !dto.nombreUsuario) throw new BadRequestException('Indica el nombre de usuario de Terreno');
@@ -119,6 +119,8 @@ export class UsersService {
         await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(8044)) AS advisory_lock`;
         const before = id === null ? null : await tx.usuario.findUnique({ where: { idUsuario: id }, include: { usuarioRoles: { include: { rol: true } }, gestionAccesos: { include: { accesos: true } } } });
         if (id !== null && (!before || before.fechaEliminacion)) throw new NotFoundException('Usuario no encontrado');
+        const existingGrants = before?.gestionAccesos?.accesos ?? [];
+        validateGrants(grants, company, enabledUserModules(this.config), existingGrants);
         validateNewUsername(dto.nombreUsuario, before?.nombreUsuario);
         if (before) {
           this.assertScope(actor, before.idEmpresa);
@@ -137,7 +139,7 @@ export class UsersService {
           throw new BadRequestException('Revisa los accesos y prepara todos los módulos antes de incorporar esta cuenta');
         }
         if (before && !before.gestionAccesos && !grants.length) throw new BadRequestException('Selecciona al menos un acceso para incorporar la cuenta');
-        const resulting = [...(before?.gestionAccesos?.accesos ?? []).filter(g => !grants.some(change => change.modulo === g.modulo)), ...grants];
+        const resulting = [...existingGrants.filter(g => !grants.some(change => change.modulo === g.modulo)), ...grants];
         const adminAfter = resulting.some(g => g.modulo === 'CRM' && g.perfil === 'Administrador');
         if (id === actor.idUsuario && (!dto.activo || !adminAfter)) throw new BadRequestException('No puedes desactivar tu propia cuenta ni quitarte el perfil administrador');
         if (before && before.activo !== false && await this.hasCrmAdmin(tx, before) && (!dto.activo || !adminAfter)) {
@@ -193,14 +195,19 @@ export class UsersService {
         const requiresTerrenoUsername = ['TECNICO', 'JEFE_TECNICO'].includes(role.nombreRol) || hasRole([role.nombreRol], 'Terreno');
         const company = dto.idEmpresa ? await tx.empresa.findUnique({ where: { idEmpresa: dto.idEmpresa } }) : null;
         if (dto.idEmpresa && !company) throw new BadRequestException('Empresa inexistente');
-        if (!isAdministrator([role.nombreRol]) && !company) throw new BadRequestException('Asigna una empresa a este perfil');
         const before = id === null ? null : await tx.usuario.findUnique({ where: { idUsuario: id }, include: { usuarioRoles: { include: { rol: true } } } });
+        const keepsRole = before?.usuarioRoles.some(r => r.idRol === dto.roleId) ?? false;
+        if (isRetiredRole(role.nombreRol) && !keepsRole) throw new BadRequestException('Este perfil ya no se puede asignar');
+        const adminRole = isAdministrator([role.nombreRol]);
+        const newAdminAssignment = adminRole && !keepsRole;
+        if (newAdminAssignment && !company) throw new BadRequestException('Asigna una empresa para que el administrador pueda entrar a Inventario');
+        if (!adminRole && !company) throw new BadRequestException('Asigna una empresa a este perfil');
         this.assertScope(currentUser, dto.idEmpresa ?? null);
         if (before) this.assertScope(currentUser, before.idEmpresa);
         if (id && await managedIdentity(tx as PrismaService, this.config, id)) throw new BadRequestException('Edita los accesos por módulo');
         if (before && before.usuarioRoles.length > 1 && !before.usuarioRoles.some(r => r.idRol === dto.roleId)) throw new BadRequestException('Conserva los perfiles existentes y edita sus accesos por módulo');
         if (id !== null && (!before || before.fechaEliminacion != null)) throw new NotFoundException('Usuario no encontrado');
-        if (requiresTerrenoUsername && !dto.nombreUsuario && !before?.nombreUsuario) {
+        if ((requiresTerrenoUsername || newAdminAssignment) && !dto.nombreUsuario && !before?.nombreUsuario) {
           throw new BadRequestException('Indica el nombre de usuario de Terreno');
         }
         if (before?.nombreUsuario && dto.nombreUsuario && before.nombreUsuario !== dto.nombreUsuario) {
@@ -227,8 +234,7 @@ export class UsersService {
         const saved = invitation
           ? await tx.usuario.create({ data: { ...data, ...invitation, esPasswordTemporal: false } })
           : await tx.usuario.update({ where: { idUsuario: id! }, data: { ...data, ...(revokeLink ? clearAccessLink : {}), versionSesion: { increment: 1 } } });
-        const sameSingleRole = before !== null && before.usuarioRoles.some(r => r.idRol === dto.roleId);
-        if (!sameSingleRole) {
+        if (!keepsRole) {
           if (before) await tx.usuarioRol.deleteMany({ where: { idUsuario: saved.idUsuario } });
           await tx.usuarioRol.create({ data: { idUsuario: saved.idUsuario, idRol: dto.roleId } });
         }

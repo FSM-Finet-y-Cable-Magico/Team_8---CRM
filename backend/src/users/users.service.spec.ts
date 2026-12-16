@@ -9,7 +9,7 @@ const admin = { idUsuario: 1, idEmpresa: null, email: 'admin@test.local', nombre
 const dto = { nombreCompleto: 'Usuario', email: 'USER@test.local', roleId: 2, idEmpresa: 1, activo: true };
 function setup() {
   const target = { idUsuario: 2, activo: true, email: 'user@test.local', idEmpresa: 1, usuarioRoles: [{ rol: { nombreRol: 'Administrador' } }] };
-  const db = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn(), rol: { findUnique: jest.fn().mockResolvedValue({ idRol: 2, nombreRol: 'Comercial' }) }, empresa: { findUnique: jest.fn().mockResolvedValue({ idEmpresa: 1 }) },
+  const db = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn(), rol: { findMany: jest.fn(), findUnique: jest.fn().mockResolvedValue({ idRol: 2, nombreRol: 'Comercial' }) }, empresa: { findUnique: jest.fn().mockResolvedValue({ idEmpresa: 1 }) },
     usuario: { updateMany: jest.fn(), findUnique: jest.fn().mockResolvedValue(target), findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({ idUsuario: 3 }), update: jest.fn().mockResolvedValue({ idUsuario: 2 }), delete: jest.fn().mockResolvedValue({ idUsuario: 2 }) }, usuarioRol: { create: jest.fn(), deleteMany: jest.fn() }, logAuditoria: { create: jest.fn() } };
   Object.assign(db, { usuarioGestionAccesos: { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) } });
   db.$transaction.mockImplementation(fn => fn(db));
@@ -81,7 +81,7 @@ describe('Usuarios internos', () => {
     expect(result).not.toHaveProperty('passwordHash');
     expect(JSON.stringify([result, db.logAuditoria.create.mock.calls])).not.toContain(token);
   });
-  it.each(['Terreno', 'JEFE_TECNICO'])('guarda el alias y envía la invitación del perfil %s', async nombreRol => {
+  it.each(['Terreno', 'Administrador'])('guarda el alias y envía la invitación del perfil %s', async nombreRol => {
     const { service, db, mail } = setup();
     db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol });
     const result = await service.create({ ...dto, nombreUsuario: 'jan.guerrero' }, admin);
@@ -90,13 +90,32 @@ describe('Usuarios internos', () => {
     expect(data).toMatchObject({ nombreUsuario: 'jan.guerrero', esPasswordTemporal: false, accesoPendiente: true });
     expect(mail.sendUserAccessLink).toHaveBeenCalledWith(expect.objectContaining({ to: 'user@test.local', activation: true }));
   });
-  it.each(['Terreno', 'JEFE_TECNICO'])('exige alias y empresa para dar de alta %s', async nombreRol => {
+  it.each(['Terreno', 'Administrador'])('exige alias y empresa para dar de alta %s', async nombreRol => {
     const { service, db } = setup();
     db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol });
     await expect(service.create(dto, admin)).rejects.toThrow('nombre de usuario de Terreno');
     await expect(service.create({ ...dto, nombreUsuario: 'jan_guerrero' }, admin)).rejects.toThrow('nombre.apellido');
     await expect(service.create({ ...dto, nombreUsuario: 'jan.guerrero', idEmpresa: undefined }, admin)).rejects.toThrow('empresa');
     expect(db.usuario.create).not.toHaveBeenCalled();
+  });
+  it.each(['SUPERUSUARIO', 'JEFE_TECNICO'])('retira %s del catálogo y rechaza nuevas asignaciones', async nombreRol => {
+    const { service, db, mail } = setup();
+    const retired = { idRol: 2, nombreRol };
+    const current = { idRol: 4, nombreRol: 'Administrador' };
+    db.rol.findMany.mockResolvedValue([retired, current]);
+    db.rol.findUnique.mockResolvedValue(retired);
+    await expect(service.roles()).resolves.toEqual([current]);
+    await expect(service.create({ ...dto, nombreUsuario: 'jan.guerrero' }, admin)).rejects.toThrow('ya no se puede asignar');
+    expect(db.usuarioRol.create).not.toHaveBeenCalled();
+    expect(mail.sendUserAccessLink).not.toHaveBeenCalled();
+  });
+  it('conserva el perfil retirado de una cuenta que ya lo tiene', async () => {
+    const { service, db, target } = setup();
+    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol: 'JEFE_TECNICO' });
+    Object.assign(target, { nombreUsuario: 'jefe.prueba', usuarioRoles: [{ idRol: 2, rol: { nombreRol: 'JEFE_TECNICO' } }] });
+    await expect(service.save(2, dto, admin)).resolves.toMatchObject({ role: 'JEFE_TECNICO' });
+    expect(db.usuarioRol.create).not.toHaveBeenCalled();
+    expect(db.usuarioRol.deleteMany).not.toHaveBeenCalled();
   });
   it('crea una cuenta nueva con el correo que aún tenía una cuenta eliminada', async () => {
     const { service, db, target } = setup();

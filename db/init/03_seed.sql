@@ -14,8 +14,7 @@ VALUES
   ('Administrador', 'Acceso completo al sistema'),
   ('Comercial', 'Gestion comercial, prospectos y clientes'),
   ('Soporte', 'Gestion de soporte tecnico y tickets'),
-  ('Terreno', 'Gestion de ordenes y trabajo en terreno'),
-  ('JEFE_TECNICO', 'Supervision de terreno y acceso a su dashboard')
+  ('Terreno', 'Gestion de ordenes y trabajo en terreno')
 ON CONFLICT (nombre_rol) DO NOTHING;
 
 INSERT INTO usuario (

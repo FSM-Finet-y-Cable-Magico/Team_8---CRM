@@ -57,9 +57,13 @@ export function UsersPanel({
   useEffect(() => { let mounted = true; void api.get<UserModuleCatalog>('/users/module-catalog').then(({ data }) => { if (mounted) setCatalog(data); }).catch(() => {}); return () => { mounted = false; }; }, []);
   const editedUser = typeof editing === 'number' ? users.find(row => row.idUsuario === editing) : undefined;
   const central = Boolean(adopting || editedUser?.accesos !== undefined || catalog?.enabled && editing === 'new');
-  const selectedRole = roles.find(role => String(role.idRol) === form.roleId)?.nombreRol;
+  const currentRole = editedUser?.roles[0];
+  const roleOptions = currentRole && !roles.some(role => role.idRol === currentRole.idRol) ? [...roles, currentRole] : roles;
+  const selectedRole = roleOptions.find(role => String(role.idRol) === form.roleId)?.nombreRol;
+  const newSharedAdmin = !central && ['ADMIN', 'ADMINISTRADOR'].includes(selectedRole?.trim().toUpperCase() ?? '')
+    && !editedUser?.roles.some(role => String(role.idRol) === form.roleId);
   const needsAlias = central ? grants.some(g => g.modulo === 'TERRENO')
-    : ['Terreno', 'TECNICO', 'JEFE_TECNICO', 'TECNICO_TERRENO'].includes(selectedRole ?? '');
+    : newSharedAdmin || ['Terreno', 'TECNICO', 'JEFE_TECNICO', 'TECNICO_TERRENO'].includes(selectedRole ?? '');
   const needsRut = grants.some(g => g.modulo === 'TERRENO' && g.perfil === 'TECNICO' || g.modulo === 'INVENTARIO' && g.perfil === 'TECNICO_TERRENO');
 
   function setStatus(message: string, tone: NoticeTone = 'success') {
@@ -261,8 +265,8 @@ export function UsersPanel({
                 onChange={(event) => setForm({ ...form, nombreUsuario: event.target.value })} />
             </label>
             <label>Correo<input type="email" required maxLength={120} value={form.email} readOnly={editing !== 'new'} aria-readonly={editing !== 'new'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-            {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{profileLabel[role.nombreRol] ?? role.nombreRol}</option>)}</select></label>}
-            <label>Empresa<select value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">Todas (solo administrador)</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
+            {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roleOptions.map((role) => <option key={role.idRol} value={role.idRol}>{profileLabel[role.nombreRol] ?? role.nombreRol}</option>)}</select></label>}
+            <label>Empresa<select required={newSharedAdmin} value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">{newSharedAdmin ? 'Seleccionar empresa' : 'Todas (solo administrador)'}</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
           </div>
 
           {editedUser && !central && catalog?.enabled && catalog.modules.length === 3 && catalog.modules.every(module => module.disponible) && <button type="button" className="secondary" onClick={() => { setAdopting(true); setGrants([]); }}>Gestionar accesos por módulo</button>}
@@ -271,12 +275,15 @@ export function UsersPanel({
             <fieldset className="user-module-accesses"><legend>Accesos</legend>
               {catalog?.modules.map(module => {
                 const grant = grants.find(g => g.modulo === module.modulo);
+                const previousGrant = editedUser?.accesos?.find(g => g.modulo === module.modulo);
+                const profiles = previousGrant && !module.perfiles.includes(previousGrant.perfil)
+                  ? [...module.perfiles, previousGrant.perfil] : module.perfiles;
                 return <div className="user-form-grid" key={module.modulo}>
                   <label>{moduleLabel[module.modulo]}<select aria-label={`Perfil ${moduleLabel[module.modulo]}`} disabled={busy || !module.disponible} value={grant?.perfil ?? ''} onChange={event => {
                     const perfil = event.target.value;
                     setGrants(previous => [...previous.filter(g => g.modulo !== module.modulo), ...(perfil ? [{ modulo: module.modulo, perfil, idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : null }] : [])]);
-                  }}><option value="" disabled={Boolean(editedUser?.accesos?.some(g => g.modulo === module.modulo))}>Sin acceso</option>{module.perfiles.map(perfil => <option key={perfil} value={perfil}>{profileLabel[perfil] ?? perfil}</option>)}</select></label>
-                  {editedUser?.accesos?.some(g => g.modulo === module.modulo) && <button type="button" className="secondary compact" disabled={busy} onClick={() => void revokeAccess(module.modulo)}>Retirar acceso {moduleLabel[module.modulo]}</button>}
+                  }}><option value="" disabled={Boolean(previousGrant)}>Sin acceso</option>{profiles.map(perfil => <option key={perfil} value={perfil}>{profileLabel[perfil] ?? perfil}</option>)}</select></label>
+                  {previousGrant && <button type="button" className="secondary compact" disabled={busy} onClick={() => void revokeAccess(module.modulo)}>Retirar acceso {moduleLabel[module.modulo]}</button>}
                 </div>;
               })}
             </fieldset>

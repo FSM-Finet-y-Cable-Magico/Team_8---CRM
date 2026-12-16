@@ -31,6 +31,12 @@ describe('SC-168: concesiones por módulo', () => {
     expect(() => validateGrants([{ ...grant, perfil: 'Soporte' }], 1, ['TERRENO'])).toThrow('Perfil');
     expect(() => validateGrants([grant, { ...grant, perfil: 'JEFE_TECNICO' }], 1, ['TERRENO'])).toThrow('solo perfil');
   });
+  it('conserva Jefe Técnico solo cuando ya estaba asignado al mismo acceso', () => {
+    const retired = { ...grant, perfil: 'JEFE_TECNICO' };
+    expect(() => validateGrants([retired], 1, ['TERRENO'])).toThrow('Perfil');
+    expect(() => validateGrants([retired], 1, ['TERRENO'], [retired])).not.toThrow();
+    expect(() => validateGrants([retired], 1, ['TERRENO'], [{ ...retired, idEmpresa: 2 }])).toThrow('Perfil');
+  });
   it('rechaza módulos no preparados y empresas distintas', () => {
     expect(() => validateGrants([grant], 1, ['CRM'])).toThrow('módulo');
     expect(() => validateGrants([{ ...grant, idEmpresa: 2 }], 1, ['TERRENO'])).toThrow('empresa');
@@ -74,7 +80,7 @@ describe('SC-168: concesiones por módulo', () => {
   });
   it('editar FSM no borra CRM ni cambia contraseña o roles compartidos', async () => {
     const { service, db } = setup();
-    await service.save(2, { ...dto, accessVersion: 2, accesos: [{ ...grant, perfil: 'JEFE_TECNICO' }] }, actor);
+    await service.save(2, { ...dto, accessVersion: 2, accesos: [{ ...grant, perfil: 'ADMIN' }] }, actor);
     expect(db.usuarioAccesoModulo.upsert).toHaveBeenCalledTimes(1);
     expect(db.usuarioAccesoModulo.upsert.mock.calls[0][0].where.idUsuario_modulo.modulo).toBe('TERRENO');
     expect(db.usuarioRol.deleteMany).not.toHaveBeenCalled(); expect(db.usuario.update.mock.calls[0][0].data).not.toHaveProperty('passwordHash');
