@@ -3641,11 +3641,13 @@ button.profile-menu-item.danger:hover {
 .user-delete-action { color: #a34a3d; background: #f4efed; }
 .user-delete-action:hover { color: #8e392f; background: #f8e5e1; }
 .user-delete-action:disabled { cursor: not-allowed; opacity: .4; }
-.modal-card:has(.user-modal-form) { width: min(720px, 100%); }
+.modal-card:has(.user-modal-form) { width: min(780px, 100%); }
 .modal-card:has(.user-delete-dialog) { width: min(480px, 100%); }
 .user-modal-form { display: grid; gap: 18px; }
 .user-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
 .user-form-grid label { display: grid; gap: 7px; color: #405149; font-size: .8rem; font-weight: 500; }
+.user-account-fields { align-items: start; gap: 16px 20px; }
+.user-field-wide { grid-column: 1 / -1; }
 .user-form-grid input,
 .user-form-grid select { font-weight: 400; }
 .user-form-grid input:read-only { border-color: #d9dfdc; color: #7b8782; background: #eef1ef; cursor: not-allowed; }

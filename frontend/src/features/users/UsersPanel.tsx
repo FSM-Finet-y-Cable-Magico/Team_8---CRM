@@ -94,7 +94,8 @@ export function UsersPanel({
       nombreCompleto: form.nombreCompleto.trim(),
       email: form.email.trim(),
       idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : undefined,
-      ...(central ? { accesos: grants.map(g => ({ ...g, idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : null })), accessVersion: editedUser?.accessVersion ?? 0, adoptLegacy: adopting, nombreUsuario: form.nombreUsuario || undefined, rut: form.rut || undefined } : { roleId: Number(form.roleId) }),
+      nombreUsuario: central || !editedUser?.nombreUsuario ? form.nombreUsuario.trim() || undefined : undefined,
+      ...(central ? { accesos: grants.map(g => ({ ...g, idEmpresa: form.idEmpresa ? Number(form.idEmpresa) : null })), accessVersion: editedUser?.accessVersion ?? 0, adoptLegacy: adopting, rut: form.rut || undefined } : { roleId: Number(form.roleId) }),
     };
 
     try {
@@ -245,8 +246,15 @@ export function UsersPanel({
 
       <Modal title={editing === 'new' ? 'Crear usuario' : 'Editar usuario'} open={editing !== null} onClose={closeEditor}>
         <form className="user-modal-form" onSubmit={save}>
-          <div className="user-form-grid">
-            <label>Nombre completo<input required maxLength={80} value={form.nombreCompleto} onChange={(event) => setForm({ ...form, nombreCompleto: event.target.value })} /></label>
+          <div className="user-form-grid user-account-fields">
+            <label className="user-field-wide">Nombre completo<input required maxLength={80} value={form.nombreCompleto} onChange={(event) => setForm({ ...form, nombreCompleto: event.target.value })} /></label>
+            <label>
+              Nombre de usuario
+              <input required={editing === 'new' || needsAlias} pattern="[a-z]+[.][a-z0-9]+" maxLength={50}
+                readOnly={Boolean(editedUser?.nombreUsuario)} autoCapitalize="none" spellCheck={false}
+                placeholder="nombre.apellido" value={form.nombreUsuario}
+                onChange={(event) => setForm({ ...form, nombreUsuario: event.target.value })} />
+            </label>
             <label>Correo<input type="email" required maxLength={120} value={form.email} readOnly={editing !== 'new'} aria-readonly={editing !== 'new'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
             {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{role.nombreRol}</option>)}</select></label>}
             <label>Empresa<select value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">Todas (solo administrador)</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
@@ -267,7 +275,6 @@ export function UsersPanel({
                 </div>;
               })}
             </fieldset>
-            {(needsAlias || form.nombreUsuario) && <label>Nombre de usuario<input required={needsAlias} pattern="[a-z0-9][a-z0-9._-]{2,49}" maxLength={50} readOnly={Boolean(editedUser?.nombreUsuario)} value={form.nombreUsuario} onChange={event => setForm({ ...form, nombreUsuario: event.target.value })} /></label>}
             {(needsRut || form.rut) && <label>RUT del técnico<input required={needsRut} maxLength={12} readOnly={Boolean(editedUser?.rut)} value={form.rut} onChange={event => setForm({ ...form, rut: event.target.value })} /></label>}
           </div>}
 
