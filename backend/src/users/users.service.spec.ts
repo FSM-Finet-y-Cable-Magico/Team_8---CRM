@@ -81,6 +81,22 @@ describe('Usuarios internos', () => {
     expect(result).not.toHaveProperty('passwordHash');
     expect(JSON.stringify([result, db.logAuditoria.create.mock.calls])).not.toContain(token);
   });
+  it('guarda el alias de Terreno y envía la invitación para definir la contraseña', async () => {
+    const { service, db, mail } = setup();
+    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol: 'Terreno' });
+    const result = await service.create({ ...dto, nombreUsuario: 'jan.guerrero' }, admin);
+    expect(result).toMatchObject({ nombreUsuario: 'jan.guerrero', activo: false, accesoPendiente: true, correo: 'sent' });
+    const { data } = db.usuario.create.mock.calls[0][0];
+    expect(data).toMatchObject({ nombreUsuario: 'jan.guerrero', esPasswordTemporal: false, accesoPendiente: true });
+    expect(mail.sendUserAccessLink).toHaveBeenCalledWith(expect.objectContaining({ to: 'user@test.local', activation: true }));
+  });
+  it('exige un alias compatible al dar de alta un perfil de Terreno', async () => {
+    const { service, db } = setup();
+    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol: 'Terreno' });
+    await expect(service.create(dto, admin)).rejects.toThrow('nombre de usuario de Terreno');
+    await expect(service.create({ ...dto, nombreUsuario: 'jan_guerrero' }, admin)).rejects.toThrow('nombre.apellido');
+    expect(db.usuario.create).not.toHaveBeenCalled();
+  });
   it('crea una cuenta nueva con el correo que aún tenía una cuenta eliminada', async () => {
     const { service, db, target } = setup();
     const deleted = { ...target, email: target.email as string | null, fechaEliminacion: new Date() };

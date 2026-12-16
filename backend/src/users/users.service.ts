@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { isAdministrator } from '../common/roles';
-import { SaveUserDto } from './dto/save-user.dto';
+import { hasRole, isAdministrator } from '../common/roles';
+import { CreateUserDto, SaveUserDto } from './dto/save-user.dto';
 import { MailDeliveryError, MailService } from '../mail/mail.service';
 import { AuthUser } from '../common/auth.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -14,6 +14,18 @@ import { MODULE_PROFILES, normalizeStaffRut, validateGrants } from './module-acc
 const clearAccessLink = { enlaceAccesoHash: null, enlaceAccesoVence: null };
 const accessHash = (token: string) => createHash('sha256').update(token).digest('hex');
 const missingColumn = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2022';
+
+type PendingCredentials = {
+  passwordHash: string;
+  accesoPendiente: true;
+  enlaceAccesoHash: string;
+  enlaceAccesoVence: Date;
+};
+function validateNewUsername(username: string | undefined, previousUsername?: string | null) {
+  if (username && username !== previousUsername && (username.length > 50 || !/^[a-z]+\.[a-z0-9]+$/.test(username))) {
+    throw new BadRequestException('Usa el formato nombre.apellido en minúsculas para el nombre de usuario');
+  }
+}
 
 @Injectable()
 export class UsersService {
@@ -89,7 +101,7 @@ export class UsersService {
       ? await effectiveCrmRoles(tx as PrismaService, this.config, user.idUsuario, user.idEmpresa ?? null, legacy) : legacy);
   }
 
-  private async persistCentral(id: number | null, dto: SaveUserDto, actor: AuthUser, invitation?: { passwordHash: string; accesoPendiente: boolean; enlaceAccesoHash: string; enlaceAccesoVence: Date }) {
+  private async persistCentral(id: number | null, dto: SaveUserDto, actor: AuthUser, invitation?: PendingCredentials) {
     if (!dto.nombreCompleto.trim()) throw new BadRequestException('Indica el nombre del usuario');
     if (!centralAccessEnabled(this.config)) throw new BadRequestException('La gestión por módulos no está habilitada');
     const company = dto.idEmpresa ?? null;
@@ -107,6 +119,7 @@ export class UsersService {
         await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(8044)) AS advisory_lock`;
         const before = id === null ? null : await tx.usuario.findUnique({ where: { idUsuario: id }, include: { usuarioRoles: { include: { rol: true } }, gestionAccesos: { include: { accesos: true } } } });
         if (id !== null && (!before || before.fechaEliminacion)) throw new NotFoundException('Usuario no encontrado');
+        validateNewUsername(dto.nombreUsuario, before?.nombreUsuario);
         if (before) {
           this.assertScope(actor, before.idEmpresa);
           if (dto.accessVersion !== (before.gestionAccesos?.version ?? 0)) throw new ConflictException('Los accesos cambiaron. Actualiza la ficha antes de guardar');
@@ -157,10 +170,10 @@ export class UsersService {
     return bcrypt.hash(password, 12);
   }
 
-  async create(dto: Omit<SaveUserDto, 'activo'>, currentUser: AuthUser) {
+  async create(dto: CreateUserDto, currentUser: AuthUser) {
+    if (centralAccessEnabled(this.config) && !dto.accesos) throw new BadRequestException('Selecciona los accesos del usuario');
     const invitation = this.newAccessLink();
     const passwordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 12);
-    if (centralAccessEnabled(this.config) && !dto.accesos) throw new BadRequestException('Selecciona los accesos del usuario');
     const saved = await (dto.accesos ? this.persistCentral.bind(this) : this.persist.bind(this))(null, { ...dto, activo: false }, currentUser, { ...invitation.data, passwordHash, accesoPendiente: true });
     return { ...saved, accesoPendiente: true, correo: await this.sendAccessLink(saved.email, saved.idEmpresa, invitation.token, true) };
   }
@@ -169,9 +182,7 @@ export class UsersService {
     return dto.accesos ? this.persistCentral(id, dto, currentUser) : this.persist(id, dto, currentUser);
   }
 
-  private async persist(id: number | null, dto: SaveUserDto, currentUser: AuthUser, invitation?: {
-    passwordHash: string; accesoPendiente: boolean; enlaceAccesoHash: string; enlaceAccesoVence: Date;
-  }) {
+  private async persist(id: number | null, dto: SaveUserDto, currentUser: AuthUser, invitation?: PendingCredentials) {
     if (!dto.nombreCompleto.trim()) throw new BadRequestException('Indica el nombre del usuario');
     try {
       return await this.prisma.$transaction(async tx => {
@@ -179,6 +190,8 @@ export class UsersService {
         await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(8044)) AS advisory_lock`;
         const role = await tx.rol.findUnique({ where: { idRol: dto.roleId } });
         if (!role) throw new BadRequestException('Perfil inexistente');
+        const isTerreno = hasRole([role.nombreRol], 'Terreno');
+        if (id === null && isTerreno && !dto.nombreUsuario) throw new BadRequestException('Indica el nombre de usuario de Terreno');
         const company = dto.idEmpresa ? await tx.empresa.findUnique({ where: { idEmpresa: dto.idEmpresa } }) : null;
         if (dto.idEmpresa && !company) throw new BadRequestException('Empresa inexistente');
         if (!isAdministrator([role.nombreRol]) && !company) throw new BadRequestException('Asigna una empresa a este perfil');
@@ -188,13 +201,18 @@ export class UsersService {
         if (id && await managedIdentity(tx as PrismaService, this.config, id)) throw new BadRequestException('Edita los accesos por módulo');
         if (before && before.usuarioRoles.length > 1 && !before.usuarioRoles.some(r => r.idRol === dto.roleId)) throw new BadRequestException('Conserva los perfiles existentes y edita sus accesos por módulo');
         if (id !== null && (!before || before.fechaEliminacion != null)) throw new NotFoundException('Usuario no encontrado');
+        if (before?.nombreUsuario && dto.nombreUsuario && before.nombreUsuario !== dto.nombreUsuario) {
+          throw new BadRequestException('Conserva el nombre de usuario de la cuenta existente');
+        }
+        validateNewUsername(dto.nombreUsuario, before?.nombreUsuario);
         const losesAdmin = !dto.activo || !isAdministrator([role.nombreRol]);
         if (id === currentUser.idUsuario && losesAdmin) throw new BadRequestException('No puedes desactivar tu propia cuenta ni quitarte el perfil administrador');
         if (before && before.activo !== false && isAdministrator(before.usuarioRoles.map(r => r.rol.nombreRol)) && losesAdmin) {
           const others = await tx.usuario.findMany({ where: { idUsuario: { not: id! }, activo: { not: false }, fechaEliminacion: null }, include: { usuarioRoles: { include: { rol: true } } } });
           if (!others.some(u => isAdministrator(u.usuarioRoles.map(r => r.rol.nombreRol)))) throw new BadRequestException('Debe quedar al menos un administrador activo');
         }
-        const data = { nombreCompleto: dto.nombreCompleto.trim(), email: dto.email.trim().toLowerCase(), idEmpresa: dto.idEmpresa ?? null, activo: before?.accesoPendiente ? false : dto.activo };
+        const data = { nombreCompleto: dto.nombreCompleto.trim(), email: dto.email.trim().toLowerCase(), idEmpresa: dto.idEmpresa ?? null,
+          ...(dto.nombreUsuario ? { nombreUsuario: dto.nombreUsuario } : {}), activo: before?.accesoPendiente ? false : dto.activo };
         const revokeLink = before && (before.email !== data.email || before.idEmpresa !== data.idEmpresa || (before.activo !== false && !data.activo));
         if (before?.versionSesion === null) await tx.usuario.updateMany({ where: { idUsuario: before.idUsuario, versionSesion: null }, data: { versionSesion: 0 } });
         if (invitation) {
@@ -213,12 +231,12 @@ export class UsersService {
           await tx.usuarioRol.create({ data: { idUsuario: saved.idUsuario, idRol: dto.roleId } });
         }
         await tx.logAuditoria.create({ data: { idUsuario: currentUser.idUsuario, accion: before ? 'ACTUALIZAR_USUARIO' : 'CREAR_USUARIO', entidadAfectada: 'usuario', idEntidadAfectada: saved.idUsuario,
-          valorAnterior: before ? { nombreCompleto: before.nombreCompleto, email: before.email, activo: before.activo, idEmpresa: before.idEmpresa, roles: before.usuarioRoles.map(r => r.rol.nombreRol) } : Prisma.JsonNull,
+          valorAnterior: before ? { nombreCompleto: before.nombreCompleto, nombreUsuario: before.nombreUsuario, email: before.email, activo: before.activo, idEmpresa: before.idEmpresa, roles: before.usuarioRoles.map(r => r.rol.nombreRol) } : Prisma.JsonNull,
           valorNuevo: { ...data, role: role.nombreRol } } });
         return { idUsuario: saved.idUsuario, ...data, role: role.nombreRol };
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('Ese correo ya está registrado');
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new ConflictException('El correo o nombre de usuario ya está registrado');
       if (invitation && missingColumn(error)) throw new ConflictException('Actualiza la base de datos antes de crear usuarios.');
       if (!(error instanceof BadRequestException || error instanceof ConflictException || error instanceof NotFoundException)) {
         const code = error instanceof Prisma.PrismaClientKnownRequestError ? error.code : undefined;
