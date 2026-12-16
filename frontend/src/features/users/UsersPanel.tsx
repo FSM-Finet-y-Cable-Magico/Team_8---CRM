@@ -7,7 +7,10 @@ import { useTransientMessage } from '../../shared/hooks/useTransientMessage';
 
 const blank = { nombreCompleto: '', email: '', idEmpresa: '', roleId: '', activo: true, nombreUsuario: '', rut: '' };
 const moduleLabel: Record<string, string> = { CRM: 'CRM', INVENTARIO: 'Inventario', TERRENO: 'Terreno' };
-const profileLabel: Record<string, string> = { ADMIN: 'Administrador', ADMIN_BODEGA: 'Administrador de bodega', TECNICO_TERRENO: 'Técnico', JEFE_TECNICO: 'Jefe técnico', TECNICO: 'Técnico' };
+const profileLabel: Record<string, string> = {
+  ADMIN: 'Administrador', ADMIN_BODEGA: 'Administrador de bodega', TECNICO_TERRENO: 'Técnico en terreno',
+  Terreno: 'Técnico en terreno', TECNICO: 'Técnico en terreno', JEFE_TECNICO: 'Jefe de Terreno',
+};
 type AccessMailStatus = 'sent' | 'not_configured' | 'failed' | 'simulated'
   | 'auth_failed' | 'connection_failed' | 'rejected' | 'delivery_unknown';
 type NoticeTone = 'success' | 'warning' | 'error';
@@ -54,7 +57,9 @@ export function UsersPanel({
   useEffect(() => { let mounted = true; void api.get<UserModuleCatalog>('/users/module-catalog').then(({ data }) => { if (mounted) setCatalog(data); }).catch(() => {}); return () => { mounted = false; }; }, []);
   const editedUser = typeof editing === 'number' ? users.find(row => row.idUsuario === editing) : undefined;
   const central = Boolean(adopting || editedUser?.accesos !== undefined || catalog?.enabled && editing === 'new');
-  const needsAlias = grants.some(g => g.modulo === 'TERRENO');
+  const selectedRole = roles.find(role => String(role.idRol) === form.roleId)?.nombreRol;
+  const needsAlias = central ? grants.some(g => g.modulo === 'TERRENO')
+    : ['Terreno', 'TECNICO', 'JEFE_TECNICO', 'TECNICO_TERRENO'].includes(selectedRole ?? '');
   const needsRut = grants.some(g => g.modulo === 'TERRENO' && g.perfil === 'TECNICO' || g.modulo === 'INVENTARIO' && g.perfil === 'TECNICO_TERRENO');
 
   function setStatus(message: string, tone: NoticeTone = 'success') {
@@ -206,7 +211,7 @@ export function UsersPanel({
                   <tr key={row.idUsuario} className={isActive || pending ? undefined : 'user-row-inactive'}>
                     <td>{row.nombreCompleto}</td>
                     <td>{row.email}</td>
-                    <td>{row.accesos ? row.accesos.map(g => `${moduleLabel[g.modulo]} · ${profileLabel[g.perfil] ?? g.perfil}`).join(', ') || 'Sin accesos' : row.roles.map((role) => role.nombreRol).join(', ')}</td>
+                    <td>{row.accesos ? row.accesos.map(g => `${moduleLabel[g.modulo]} · ${profileLabel[g.perfil] ?? g.perfil}`).join(', ') || 'Sin accesos' : row.roles.map((role) => profileLabel[role.nombreRol] ?? role.nombreRol).join(', ')}</td>
                     <td>{row.empresa ?? 'Todas'}</td>
                     <td>{pending ? <span className="status-badge warning">Pendiente de activación</span>
                       : <StatusBadge value={isActive ? 'Activo' : 'Inactivo'} />}</td>
@@ -256,7 +261,7 @@ export function UsersPanel({
                 onChange={(event) => setForm({ ...form, nombreUsuario: event.target.value })} />
             </label>
             <label>Correo<input type="email" required maxLength={120} value={form.email} readOnly={editing !== 'new'} aria-readonly={editing !== 'new'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-            {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{role.nombreRol}</option>)}</select></label>}
+            {!central && <label>Perfil<select required value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}><option value="">Seleccionar</option>{roles.map((role) => <option key={role.idRol} value={role.idRol}>{profileLabel[role.nombreRol] ?? role.nombreRol}</option>)}</select></label>}
             <label>Empresa<select value={form.idEmpresa} onChange={(event) => setForm({ ...form, idEmpresa: event.target.value })}><option value="">Todas (solo administrador)</option>{companies.map((company) => <option key={company.idEmpresa} value={company.idEmpresa}>{company.nombre}</option>)}</select></label>
           </div>
 

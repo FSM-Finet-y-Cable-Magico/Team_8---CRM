@@ -43,7 +43,8 @@ async function setup(t, fail = false, overrides = {}, central = false, allReady 
   const tree = create(React.createElement(exports.UsersPanel, {
     users: [{ idUsuario: 2, nombreCompleto: 'Usuario de prueba', email: 'qa@example.invalid',
       activo: true, idEmpresa: 1, roles: [{ idRol: 2, nombreRol: 'Comercial' }], ...overrides }],
-    roles: [{ idRol: 3, nombreRol: 'Terreno' }], companies: [{ idEmpresa: 1, nombre: 'FiNet' }], currentUserId: 1, onUpdated() {},
+    roles: [{ idRol: 3, nombreRol: 'Terreno' }, { idRol: 7, nombreRol: 'JEFE_TECNICO' }],
+    companies: [{ idEmpresa: 1, nombre: 'FiNet' }], currentUserId: 1, onUpdated() {},
   }));
   t.after(() => act(() => tree.unmount()));
   return { tree, calls };
@@ -62,7 +63,10 @@ test('alta de Terreno envía el alias y deja pendiente la activación por correo
   const { tree, calls } = await setup(t);
   await act(async () => tree.root.findAllByType('button').find(button => button.children.includes('Crear usuario')).props.onClick());
   assert.equal(tree.root.findAllByProps({ type: 'password' }).length, 0);
-  const fields = { 'Nombre completo': 'Jan Guerrero', 'Nombre de usuario': 'jan.guerrero', Correo: 'jan@test.invalid', Perfil: '3', Empresa: '1' };
+  const options = tree.root.findAllByType('option');
+  assert.equal(options.find(option => option.props.value === 3).children.join(''), 'Técnico en terreno');
+  assert.equal(options.find(option => option.props.value === 7).children.join(''), 'Jefe de Terreno');
+  const fields = { 'Nombre completo': 'Jan Guerrero', 'Nombre de usuario': 'jan.guerrero', Correo: 'jan@test.invalid', Perfil: '7', Empresa: '1' };
   for (const [label, value] of Object.entries(fields)) {
     const control = tree.root.findAllByType('label').find(item => item.children.includes(label))
       .findByType(label === 'Perfil' || label === 'Empresa' ? 'select' : 'input');
@@ -71,7 +75,7 @@ test('alta de Terreno envía el alias y deja pendiente la activación por correo
   await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
   assert.deepEqual(calls, [['post', '/users', {
     nombreCompleto: 'Jan Guerrero', nombreUsuario: 'jan.guerrero', email: 'jan@test.invalid',
-    idEmpresa: 1, roleId: 3,
+    idEmpresa: 1, roleId: 7,
   }]]);
   assert.match(JSON.stringify(tree.toJSON()), /Correo de activación enviado/);
 });
