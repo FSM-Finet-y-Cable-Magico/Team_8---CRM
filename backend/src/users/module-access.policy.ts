@@ -3,17 +3,24 @@ import { BadRequestException } from '@nestjs/common';
 export const MODULE_PROFILES = {
   CRM: ['Administrador', 'Comercial', 'Soporte'],
   INVENTARIO: ['ADMIN', 'ADMIN_BODEGA', 'TECNICO_TERRENO'],
-  TERRENO: ['ADMIN', 'JEFE_TECNICO', 'TECNICO'],
+  TERRENO: ['ADMIN', 'TECNICO'],
 } as const;
 export type UserModule = keyof typeof MODULE_PROFILES;
 export type ModuleGrant = { modulo: UserModule; perfil: string; idEmpresa: number | null };
 
-export function validateGrants(grants: ModuleGrant[], company: number | null, enabled: string[]) {
+export function isRetiredRole(name: string) {
+  return ['SUPERUSUARIO', 'JEFE_TECNICO'].includes(name.trim().toUpperCase());
+}
+
+export function validateGrants(grants: ModuleGrant[], company: number | null, enabled: string[], existing: readonly (Omit<ModuleGrant, 'modulo'> & { modulo: string })[] = []) {
   if (new Set(grants.map(g => g.modulo)).size !== grants.length) throw new BadRequestException('Selecciona un solo perfil por módulo');
   for (const grant of grants) {
     if (!enabled.includes(grant.modulo)) throw new BadRequestException('El módulo aún no admite gestión centralizada');
     const profiles: readonly string[] = MODULE_PROFILES[grant.modulo] ?? [];
-    if (!profiles.includes(grant.perfil)) throw new BadRequestException('Perfil no válido para el módulo');
+    const keepsRetiredGrant = grant.modulo === 'TERRENO' && grant.perfil === 'JEFE_TECNICO' && existing.some(
+      current => current.modulo === grant.modulo && current.perfil === grant.perfil && current.idEmpresa === grant.idEmpresa,
+    );
+    if (!profiles.includes(grant.perfil) && !keepsRetiredGrant) throw new BadRequestException('Perfil no válido para el módulo');
     if (grant.idEmpresa !== company) throw new BadRequestException('El acceso debe corresponder a la empresa de la cuenta');
     if (!company && !(grant.modulo === 'CRM' && grant.perfil === 'Administrador')) throw new BadRequestException('Asigna una empresa a este acceso');
   }

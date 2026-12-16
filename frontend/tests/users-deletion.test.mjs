@@ -17,7 +17,7 @@ async function setup(t, fail = false, overrides = {}, central = false, allReady 
   const api = {
     get: async () => ({ data: { enabled: central, modules: [
       { modulo: 'CRM', perfiles: ['Administrador', 'Comercial', 'Soporte'], disponible: true },
-      { modulo: 'TERRENO', perfiles: ['ADMIN', 'JEFE_TECNICO', 'TECNICO'], disponible: true },
+      { modulo: 'TERRENO', perfiles: ['ADMIN', 'TECNICO'], disponible: true },
       { modulo: 'INVENTARIO', perfiles: ['ADMIN', 'ADMIN_BODEGA', 'TECNICO_TERRENO'], disponible: allReady },
     ] } }),
     delete: async path => { calls.push(['delete', path]); if (fail) throw Error('No se pudo eliminar'); },
@@ -43,7 +43,7 @@ async function setup(t, fail = false, overrides = {}, central = false, allReady 
   const tree = create(React.createElement(exports.UsersPanel, {
     users: [{ idUsuario: 2, nombreCompleto: 'Usuario de prueba', email: 'qa@example.invalid',
       activo: true, idEmpresa: 1, roles: [{ idRol: 2, nombreRol: 'Comercial' }], ...overrides }],
-    roles: [{ idRol: 3, nombreRol: 'Terreno' }, { idRol: 7, nombreRol: 'JEFE_TECNICO' }],
+    roles: [{ idRol: 3, nombreRol: 'Terreno' }, { idRol: 4, nombreRol: 'Administrador' }],
     companies: [{ idEmpresa: 1, nombre: 'FiNet' }], currentUserId: 1, onUpdated() {},
   }));
   t.after(() => act(() => tree.unmount()));
@@ -59,23 +59,25 @@ test('eliminar retira la fila tras confirmar aunque la recarga aún conserve los
   assert.equal(tree.root.findAllByType('tbody')[0].findAllByType('tr').length, 0);
 });
 
-test('alta de Terreno envía el alias y deja pendiente la activación por correo', async t => {
+test('alta del administrador compartido exige la empresa y deja pendiente la activación por correo', async t => {
   const { tree, calls } = await setup(t);
   await act(async () => tree.root.findAllByType('button').find(button => button.children.includes('Crear usuario')).props.onClick());
   assert.equal(tree.root.findAllByProps({ type: 'password' }).length, 0);
   const options = tree.root.findAllByType('option');
   assert.equal(options.find(option => option.props.value === 3).children.join(''), 'Técnico en terreno');
-  assert.equal(options.find(option => option.props.value === 7).children.join(''), 'Jefe de Terreno');
-  const fields = { 'Nombre completo': 'Jan Guerrero', 'Nombre de usuario': 'jan.guerrero', Correo: 'jan@test.invalid', Perfil: '7', Empresa: '1' };
+  assert.equal(options.find(option => option.props.value === 4).children.join(''), 'Administrador');
+  assert.ok(options.every(option => !['Jefe de Terreno', 'SUPERUSUARIO'].includes(option.children.join(''))));
+  const fields = { 'Nombre completo': 'Jan Guerrero', 'Nombre de usuario': 'jan.guerrero', Correo: 'jan@test.invalid', Perfil: '4', Empresa: '1' };
   for (const [label, value] of Object.entries(fields)) {
     const control = tree.root.findAllByType('label').find(item => item.children.includes(label))
       .findByType(label === 'Perfil' || label === 'Empresa' ? 'select' : 'input');
     await act(async () => control.props.onChange({ target: { value } }));
   }
+  assert.equal(tree.root.findAllByType('select').find(control => control.props.value === '1').props.required, true);
   await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
   assert.deepEqual(calls, [['post', '/users', {
     nombreCompleto: 'Jan Guerrero', nombreUsuario: 'jan.guerrero', email: 'jan@test.invalid',
-    idEmpresa: 1, roleId: 7,
+    idEmpresa: 1, roleId: 4,
   }]]);
   assert.match(JSON.stringify(tree.toJSON()), /Correo de activación enviado/);
 });
@@ -109,12 +111,12 @@ test('edición central conserva el acceso CRM al cambiar Terreno y envía versi�
   const accesos = [{ modulo: 'CRM', perfil: 'Comercial', idEmpresa: 1 }, { modulo: 'TERRENO', perfil: 'TECNICO', idEmpresa: 1 }];
   const { tree, calls } = await setup(t, false, { accesos, accessVersion: 4, nombreUsuario: 'tecnico.uno', rut: '123456785' }, true);
   await act(async () => tree.root.findByProps({ 'aria-label': 'Editar a Usuario de prueba' }).props.onClick());
-  await act(async () => tree.root.findByProps({ 'aria-label': 'Perfil Terreno' }).props.onChange({ target: { value: 'JEFE_TECNICO' } }));
+  await act(async () => tree.root.findByProps({ 'aria-label': 'Perfil Terreno' }).props.onChange({ target: { value: 'ADMIN' } }));
   await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
   const body = calls.find(c => c[0] === 'patch')[2];
   assert.equal(body.accessVersion, 4);
   assert.ok(body.accesos.some(g => g.modulo === 'CRM' && g.perfil === 'Comercial'));
-  assert.ok(body.accesos.some(g => g.modulo === 'TERRENO' && g.perfil === 'JEFE_TECNICO'));
+  assert.ok(body.accesos.some(g => g.modulo === 'TERRENO' && g.perfil === 'ADMIN'));
   assert.equal('roleId' in body, false);
 });
 
