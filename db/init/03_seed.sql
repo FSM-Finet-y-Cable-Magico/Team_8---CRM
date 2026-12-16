@@ -9,17 +9,14 @@ ON CONFLICT (id_empresa) DO UPDATE SET
 
 SELECT setval(pg_get_serial_sequence('empresa', 'id_empresa'), (SELECT MAX(id_empresa) FROM empresa));
 
-INSERT INTO rol (id_rol, nombre_rol, descripcion)
+INSERT INTO rol (nombre_rol, descripcion)
 VALUES
-  (1, 'Administrador', 'Acceso completo al sistema'),
-  (2, 'Comercial', 'Gestion comercial, prospectos y clientes'),
-  (3, 'Soporte', 'Gestion de soporte tecnico y tickets'),
-  (4, 'Terreno', 'Gestion de ordenes y trabajo en terreno')
-ON CONFLICT (id_rol) DO UPDATE SET
-  nombre_rol = EXCLUDED.nombre_rol,
-  descripcion = EXCLUDED.descripcion;
-
-SELECT setval(pg_get_serial_sequence('rol', 'id_rol'), (SELECT MAX(id_rol) FROM rol));
+  ('Administrador', 'Acceso completo al sistema'),
+  ('Comercial', 'Gestion comercial, prospectos y clientes'),
+  ('Soporte', 'Gestion de soporte tecnico y tickets'),
+  ('Terreno', 'Gestion de ordenes y trabajo en terreno'),
+  ('JEFE_TECNICO', 'Supervision de terreno y acceso a su dashboard')
+ON CONFLICT (nombre_rol) DO NOTHING;
 
 INSERT INTO usuario (
   id_empresa,

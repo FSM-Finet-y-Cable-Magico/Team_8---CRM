@@ -81,20 +81,21 @@ describe('Usuarios internos', () => {
     expect(result).not.toHaveProperty('passwordHash');
     expect(JSON.stringify([result, db.logAuditoria.create.mock.calls])).not.toContain(token);
   });
-  it('guarda el alias de Terreno y envía la invitación para definir la contraseña', async () => {
+  it.each(['Terreno', 'JEFE_TECNICO'])('guarda el alias y envía la invitación del perfil %s', async nombreRol => {
     const { service, db, mail } = setup();
-    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol: 'Terreno' });
+    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol });
     const result = await service.create({ ...dto, nombreUsuario: 'jan.guerrero' }, admin);
-    expect(result).toMatchObject({ nombreUsuario: 'jan.guerrero', activo: false, accesoPendiente: true, correo: 'sent' });
+    expect(result).toMatchObject({ nombreUsuario: 'jan.guerrero', activo: false, accesoPendiente: true, correo: 'sent', role: nombreRol });
     const { data } = db.usuario.create.mock.calls[0][0];
     expect(data).toMatchObject({ nombreUsuario: 'jan.guerrero', esPasswordTemporal: false, accesoPendiente: true });
     expect(mail.sendUserAccessLink).toHaveBeenCalledWith(expect.objectContaining({ to: 'user@test.local', activation: true }));
   });
-  it('exige un alias compatible al dar de alta un perfil de Terreno', async () => {
+  it.each(['Terreno', 'JEFE_TECNICO'])('exige alias y empresa para dar de alta %s', async nombreRol => {
     const { service, db } = setup();
-    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol: 'Terreno' });
+    db.rol.findUnique.mockResolvedValue({ idRol: 2, nombreRol });
     await expect(service.create(dto, admin)).rejects.toThrow('nombre de usuario de Terreno');
     await expect(service.create({ ...dto, nombreUsuario: 'jan_guerrero' }, admin)).rejects.toThrow('nombre.apellido');
+    await expect(service.create({ ...dto, nombreUsuario: 'jan.guerrero', idEmpresa: undefined }, admin)).rejects.toThrow('empresa');
     expect(db.usuario.create).not.toHaveBeenCalled();
   });
   it('crea una cuenta nueva con el correo que aún tenía una cuenta eliminada', async () => {

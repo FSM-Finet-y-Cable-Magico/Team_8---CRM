@@ -190,8 +190,7 @@ export class UsersService {
         await tx.$queryRaw`SELECT 1::int AS locked FROM (SELECT pg_advisory_xact_lock(8044)) AS advisory_lock`;
         const role = await tx.rol.findUnique({ where: { idRol: dto.roleId } });
         if (!role) throw new BadRequestException('Perfil inexistente');
-        const isTerreno = hasRole([role.nombreRol], 'Terreno');
-        if (id === null && isTerreno && !dto.nombreUsuario) throw new BadRequestException('Indica el nombre de usuario de Terreno');
+        const requiresTerrenoUsername = ['TECNICO', 'JEFE_TECNICO'].includes(role.nombreRol) || hasRole([role.nombreRol], 'Terreno');
         const company = dto.idEmpresa ? await tx.empresa.findUnique({ where: { idEmpresa: dto.idEmpresa } }) : null;
         if (dto.idEmpresa && !company) throw new BadRequestException('Empresa inexistente');
         if (!isAdministrator([role.nombreRol]) && !company) throw new BadRequestException('Asigna una empresa a este perfil');
@@ -201,6 +200,9 @@ export class UsersService {
         if (id && await managedIdentity(tx as PrismaService, this.config, id)) throw new BadRequestException('Edita los accesos por módulo');
         if (before && before.usuarioRoles.length > 1 && !before.usuarioRoles.some(r => r.idRol === dto.roleId)) throw new BadRequestException('Conserva los perfiles existentes y edita sus accesos por módulo');
         if (id !== null && (!before || before.fechaEliminacion != null)) throw new NotFoundException('Usuario no encontrado');
+        if (requiresTerrenoUsername && !dto.nombreUsuario && !before?.nombreUsuario) {
+          throw new BadRequestException('Indica el nombre de usuario de Terreno');
+        }
         if (before?.nombreUsuario && dto.nombreUsuario && before.nombreUsuario !== dto.nombreUsuario) {
           throw new BadRequestException('Conserva el nombre de usuario de la cuenta existente');
         }
