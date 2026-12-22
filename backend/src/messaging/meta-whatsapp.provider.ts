@@ -9,7 +9,7 @@ export class MetaWhatsAppProvider implements OutboundMessagingPort {
     let body:unknown,token:string,url:string;
     try {
       const {company,template}=this.config.validate(input);
-      token=this.config.credentials(company).accessToken;
+      token=this.config.outboundToken(company);
       url=`https://graph.facebook.com/${this.config.version}/${company.phoneNumberId}/messages`;
       body={messaging_product:'whatsapp',recipient_type:'individual',to:input.destinationPhone.slice(1),type:'template',
         template:{name:template.name,language:{code:template.locale},...(template.parameters.length ?

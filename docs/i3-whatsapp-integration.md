@@ -1,4 +1,8 @@
-# WhatsApp Cloud API — integración preparada, sin cuenta externa
+# WhatsApp Cloud API en el CRM
+
+Para el piloto de recepción por empresa, consultar la [guía de SC-290](sc-290-recepcion-whatsapp.md). La siguiente sección documenta el estado inicial de los envíos y sus confirmaciones.
+
+## Antecedentes de la integración
 
 Fecha: 2026-10-04. Estado: `IMPLEMENTED_LOCAL / BLOCKED_EXTERNAL`. El usuario confirmó que no dispone de cuentas de prueba. No se enviaron mensajes a Meta. No se instaló un SDK adicional: el adapter usa fetch del servidor.
 

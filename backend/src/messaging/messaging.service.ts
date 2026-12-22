@@ -28,6 +28,12 @@ export class MessagingService implements OnModuleInit,OnModuleDestroy {
   }
   async onModuleInit() {
     if (this.config.mode!=='meta') return;
+    if (this.config.inbound.size) {
+      const [probe] = await this.prisma.$queryRaw<{ready:boolean}[]>`
+        SELECT has_schema_privilege(current_user,'g8_whatsapp','USAGE')
+           AND has_table_privilege(current_user,'g8_whatsapp.recepcion','INSERT') AS ready`;
+      if (!probe?.ready) throw new Error('WHATSAPP_RECEPTION_MIGRATION_OR_GRANTS_REQUIRED');
+    }
     // Missing migration fails before the worker can call the provider.
     await this.prisma.logNotificacion.findFirst({select:{correlationId:true,providerMessageId:true,mensaje:true,intentos:true,fechaInicio:true}});
     this.timer=setInterval(()=>{void this.drain().catch(()=>undefined);},15000);this.timer.unref();
@@ -55,6 +61,7 @@ export class MessagingService implements OnModuleInit,OnModuleDestroy {
     if(this.config.mode!=='meta')return;
     const row=await this.prisma.logNotificacion.findUnique({where:{idNotificacion}});
     if(!row || row.proveedor!=='meta' || row.estadoEnvio!=='PENDIENTE' || row.intentos!==0)return;
+    if (!row.idEmpresa || !this.config.company(row.idEmpresa) || this.config.outboundPaused.has(row.idEmpresa)) return;
     const input=row.mensaje as unknown as OutboundMessage;
     if(!input || input.idEmpresa!==row.idEmpresa || input.idCliente!==row.idCliente || input.correlationId!==row.correlationId ||
       !input.variables || messageFingerprint(input)!==row.payloadHash) {
@@ -73,12 +80,31 @@ export class MessagingService implements OnModuleInit,OnModuleDestroy {
     try {
       await this.prisma.logNotificacion.updateMany({where:{proveedor:'meta',estadoEnvio:'EN_PROCESO',fechaInicio:{lt:new Date(Date.now()-300000)}},
         data:{estadoEnvio:'RESULTADO_INDETERMINADO',ultimoError:'META_STALE_RESULT_UNCERTAIN'}});
-      const rows=await this.prisma.logNotificacion.findMany({where:{proveedor:'meta',estadoEnvio:'PENDIENTE',intentos:0},orderBy:{fechaEnvio:'asc'},take:10});
+      const enabled = this.config.companies.map(c=>c.idEmpresa).filter(id=>!this.config.outboundPaused.has(id));
+      if (!enabled.length) return;
+      const rows=await this.prisma.logNotificacion.findMany({where:{proveedor:'meta',estadoEnvio:'PENDIENTE',intentos:0,
+        idEmpresa:{in:enabled}},orderBy:{fechaEnvio:'asc'},take:10});
       for(const row of rows) {try {await this.dispatch(row.idNotificacion);} catch {/* Persisted state prevents blind retries. */}}
     }finally{this.draining=false;}
   }
+  async recordReceipts(receipts: {idEmpresa:number; messageId:string; type:string}[]) {
+    if (!receipts.length || this.config.mode !== 'meta') return;
+    const rows = receipts.map(({idEmpresa,messageId,type}) => {
+      if (!this.config.inbound.has(idEmpresa)) throw new BadRequestException('WHATSAPP_COMPANY_NOT_ENABLED');
+      const digest = createHash('sha256').update(idEmpresa + ':' + messageId).digest('hex');
+      const kind = ['text','image','document'].includes(type) ? type : 'other';
+      return Prisma.sql`(${idEmpresa},${digest},${kind})`;
+    });
+    try {
+      await this.prisma.$executeRaw`INSERT INTO g8_whatsapp.recepcion (id_empresa,huella,tipo)
+        VALUES ${Prisma.join(rows)} ON CONFLICT DO NOTHING`;
+    } catch {
+      // Failure must not acknowledge an unrecorded batch or log the original request.
+      throw new ServiceUnavailableException('WHATSAPP_RECEPTION_UNAVAILABLE');
+    }
+  }
   async acceptStatus(idEmpresa:number,messageId:string,status:string,errorCode?:number) {
-    if(!precedingStates[status] || !/^wamid\.[A-Za-z0-9_+/=-]{1,500}$/.test(messageId))return;
+    if(!Object.prototype.hasOwnProperty.call(precedingStates,status) || !/^wamid\.[A-Za-z0-9_+/=-]{1,500}$/.test(messageId))return;
     const row=await this.prisma.logNotificacion.findUnique({where:{providerMessageId:messageId}});
     if(!row) {
       // Status can arrive before the POST response is persisted. Ask Meta to redeliver.
