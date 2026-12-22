@@ -16,6 +16,9 @@ import { PrismaTaxIntentStore } from './prisma-tax-intent.store';
 import { TaxEmissionIntentService, TaxIntentInput } from './tax-emission-intent.service';
 import { PaymentTaxContext, TaxDocumentIssuer, TaxDocumentIssuerReadiness, TaxDocumentIssuerState } from './tax-document-issuer.types';
 
+import { pilotCompanies, WEBPAY_POLICY, webpayMode } from './webpay-pilot';
+import { readWebpayLink } from './webpay-coverage';
+
 const MAX_EMAIL_ATTEMPTS = 3;
 
 @Injectable()
@@ -46,6 +49,14 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
   }
 
   async onModuleInit() {
+    const companies = pilotCompanies();
+    if (Object.keys(companies).length) {
+      const [probe] = await this.prisma.$queryRaw<{ready:boolean}[]>`
+        SELECT has_table_privilege(current_user, 'g8_webpay.evento', 'SELECT')
+          AND has_table_privilege(current_user, 'g8_webpay.evento', 'INSERT')
+          AND has_schema_privilege(current_user,'g8_webpay','USAGE') AS ready`;
+      if (!probe?.ready) throw new Error('WEBPAY_MIGRATION_OR_GRANTS_REQUIRED');
+    }
     const rows = await this.prisma.$queryRaw<Array<{ ready:boolean; productionReady?:boolean }>>`SELECT
       NOT EXISTS (SELECT 1 FROM (VALUES
         ('tax_payment_job','id_trabajo'),('tax_payment_job','id_empresa'),('tax_payment_job','id_factura'),('tax_payment_job','id_pago'),
@@ -115,6 +126,8 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
     const snapshot = this.config.base.snapshot();
     const company = snapshot.companies.find(c => c.idEmpresa === input.idEmpresa);
     if (!snapshot.enabled || !company?.enabled || company.environment === 'production' && !snapshot.productionEnabled) return;
+    if (input.webpaySandbox && (company.environment !== 'sandbox' || webpayMode(input.idEmpresa) !== 'sandbox'
+      || input.tipoDocumento?.trim().toUpperCase() !== 'BOLETA')) throw new Error('WEBPAY_SANDBOX_REQUIRED');
     const profile = this.config.profile(input.idEmpresa);
     let document:BuiltTaxDocument | undefined; let code:string | null = null;
     try {
@@ -131,7 +144,8 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
       code = candidate === 'DTE_INPUT_INVALID_OR_UNSUPPORTED' ? 'FISCAL_DATA_INVALID' : candidate;
     }
     await tx.taxPaymentJob.create({ data:{ idEmpresa:input.idEmpresa,idFactura:input.idFactura,idPago:input.idPago,idCliente:input.idCliente,
-      monto:input.monto, ambiente:company.environment, policyVersion:PAYMENT_TAX_POLICY, profileHash:profile ? this.config.profileHash(profile) : '0'.repeat(64),
+      monto:input.monto, ambiente:company.environment, policyVersion:input.webpaySandbox ? WEBPAY_POLICY : PAYMENT_TAX_POLICY,
+      profileHash:profile ? this.config.profileHash(profile) : '0'.repeat(64),
       documento:document?.bytes, tipoDte:document?.tipoDte, formato:document?.formato, folioEsperado:document?.folio,
       email:input.receiver.email, nombreCliente:input.receiver.name, estado:document ? 'PENDIENTE' : 'DATOS_REQUERIDOS', ultimoError:code } });
   }
@@ -184,6 +198,9 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
     if (!this.config.base.snapshot().enabled || !this.databaseReady) return { state:'DISABLED' };
     const job=await this.prisma.taxPaymentJob.findUnique({ where:{idPago} });
     if (!job) return { state:'NOT_QUEUED' };
+    if (job.policyVersion === WEBPAY_POLICY && (job.ambiente !== 'sandbox' || webpayMode(job.idEmpresa) !== 'sandbox')) {
+      return { state: 'DISABLED' };
+    }
     if (job.ambiente !== this.environment(job.idEmpresa)) return {state:'DATOS_REQUERIDOS',code:'ENVIRONMENT_CHANGED'};
     if (job.estado==='DATOS_REQUERIDOS') return { state:job.estado,code:job.ultimoError };
     const profile=this.config.profile(job.idEmpresa);
@@ -218,6 +235,10 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
     try { pdf=await this.artifacts.downloadPdf(link);
       await this.prisma.taxEmissionIntent.update({where:{idIntencion},data:{artefactoEstado:'DISPONIBLE'}});
     } catch { await this.prisma.taxEmissionIntent.update({where:{idIntencion},data:{artefactoEstado:'FALLIDO'}}); return; }
+    if (job.policyVersion === WEBPAY_POLICY) {
+      await this.prisma.taxEmissionIntent.updateMany({where:{idIntencion,emailEstado:'PENDIENTE'},data:{emailEstado:'SIMULADO'}});
+      return;
+    }
     if (!this.config.deliveryEnabled() || !this.mail.isConfigured(job.idEmpresa)) {
       await this.prisma.taxEmissionIntent.updateMany({where:{idIntencion,emailEstado:{in:['PENDIENTE','NO_CONFIGURADO']}},data:{emailEstado:'NO_CONFIGURADO'}}); return;
     }
@@ -254,7 +275,11 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
         await this.prisma.taxEmissionIntent.updateMany({where:{idEmpresa:company.idEmpresa,ambiente:company.environment,emailEstado:'EN_PROCESO',fechaEmailInicio:{lt:new Date(Date.now()-5*60*1000)}},data:{emailEstado:'RESULTADO_INDETERMINADO',ultimoErrorEmail:'SMTP_STALE_RESULT_UNCERTAIN',fechaProximoEmail:null}});
       }
       const companyIds=this.config.base.snapshot().companies.filter(c=>c.enabled && (c.environment==='sandbox' || this.config.base.snapshot().productionEnabled)).map(c=>c.idEmpresa);
-      const jobs=await this.prisma.taxPaymentJob.findMany({where:{estado:'PENDIENTE',OR:companyIds.map(idEmpresa=>({idEmpresa,ambiente:this.environment(idEmpresa)}))},orderBy:{fechaCreacion:'asc'},take:10});
+      const jobs=await this.prisma.taxPaymentJob.findMany({where:{estado:'PENDIENTE',OR:companyIds.map(idEmpresa=>({
+        idEmpresa, ambiente:this.environment(idEmpresa),
+        ...(this.environment(idEmpresa) === 'sandbox' && webpayMode(idEmpresa) !== 'sandbox'
+          ? {policyVersion:{not:WEBPAY_POLICY}} : {}),
+      }))},orderBy:{fechaCreacion:'asc'},take:10});
       for (const job of jobs) { try { await this.processPayment(job.idPago); } catch { /* Persisted work remains; no raw errors/PII logged. */ } }
       const deliveryCompanyIds = companyIds.filter(idEmpresa => this.mail.isConfigured(idEmpresa));
       if (this.config.deliveryEnabled() && deliveryCompanyIds.length) {
@@ -288,24 +313,32 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
   }
   private async paymentContext(idPago:number,user:AuthUser,db:Pick<Prisma.TransactionClient,'pago'>=this.prisma) {
     if (!isAdministrator(user.roles) && !hasRole(user.roles,'Comercial') && !hasRole(user.roles,'Soporte')) throw new ForbiddenException('Sin permiso de cobranza');
-    const payment=await db.pago.findUnique({where:{idPago},select:{idPago:true,idFactura:true,idCliente:true,
-      factura:{select:{idFactura:true,idContrato:true,contrato:{select:{idContrato:true,idCliente:true,idEmpresa:true,
+    const payment=await db.pago.findUnique({where:{idPago},select:{idPago:true,idFactura:true,idCliente:true,pasarela:true,
+      factura:{select:{idFactura:true,idContrato:true,monto:true,folioExterno:true,tipoDocumento:true,contrato:{select:{idContrato:true,idCliente:true,idEmpresa:true,
         cliente:{select:{idCliente:true,email:true}}}}}}}});
     const contract=payment?.factura?.contrato;
     // Identity can be shared. Authority comes from the payment's own invoice and contract, never Cliente.idEmpresa or RUT.
     if (!payment || payment.idPago!==idPago || payment.idFactura!==payment.factura?.idFactura ||
         !contract?.idEmpresa || payment.factura?.idContrato!==contract.idContrato || !contract.idCliente ||
         contract.cliente?.idCliente!==contract.idCliente || contract.idCliente!==payment.idCliente ||
-        (!isAdministrator(user.roles) && user.idEmpresa!==contract.idEmpresa)) throw new NotFoundException('Pago no encontrado en este alcance');
+        (!isAdministrator(user.roles) && user.idEmpresa!==contract.idEmpresa) ||
+        (payment.pasarela?.trim().toLowerCase() === 'webpay' && webpayMode(contract.idEmpresa) &&
+          user.idEmpresa != null && user.idEmpresa !== contract.idEmpresa)) throw new NotFoundException('Pago no encontrado en este alcance');
     return payment;
   }
   async paymentState(idPago:number,user:AuthUser) {
-    const idEmpresa=await this.assertPaymentAccess(idPago,user), readiness=this.getReadiness(idEmpresa);
-    if (!this.databaseReady) return {readiness,intention:null,job:null};
+    const payment = await this.paymentContext(idPago,user);
+    const invoice = payment.factura!, idEmpresa = invoice.contrato!.idEmpresa!, readiness=this.getReadiness(idEmpresa);
+    const pilot = webpayMode(idEmpresa) && payment.pasarela?.trim().toLowerCase() === 'webpay';
+    const webpay = pilot ? await readWebpayLink(this.prisma, { idEmpresa, idCliente: payment.idCliente!,
+      idFactura: invoice.idFactura, idContrato: invoice.idContrato! }, idPago, invoice) : undefined;
+    if (!this.databaseReady) return {readiness,intention:null,job:null,webpay};
     const job=await this.prisma.taxPaymentJob.findFirst({where:{idPago,idEmpresa},select:{estado:true,ultimoError:true,ambiente:true}});
-    const intention=job ? await this.prisma.taxEmissionIntent.findUnique({where:{idEmpresa_ambiente_businessKey:{idEmpresa,ambiente:job.ambiente,businessKey:`PAYMENT:${idPago}`}},
+    const where = webpay?.idIntencion ? {idIntencion:webpay.idIntencion,idEmpresa,ambiente:'production',idFactura:invoice.idFactura}
+      : job ? {idEmpresa_ambiente_businessKey:{idEmpresa,ambiente:job.ambiente,businessKey:`PAYMENT:${idPago}`}} : null;
+    const intention=where ? await this.prisma.taxEmissionIntent.findUnique({where,
       select:{idIntencion:true,estado:true,tipoDte:true,ambiente:true,folio:true,fingerprint:true,intentos:true,ultimoError:true,artefactoUrl:true,artefactoEstado:true,emailEstado:true,emailIntentos:true,fechaProximoEmail:true,ultimoErrorEmail:true}}) : null;
-    return {readiness,job,intention};
+    return {readiness,job,intention,webpay};
   }
   async retryPayment(idPago:number,user:AuthUser) {
     await this.assertPaymentAccess(idPago,user);
@@ -350,7 +383,8 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
       }
       const changed = await tx.taxPaymentJob.updateMany({where:{idPago,idEmpresa,estado:'DATOS_REQUERIDOS',profileHash:job.profileHash},
         data:{documento:document.bytes,tipoDte:document.tipoDte,formato:document.formato,folioEsperado:document.folio,
-          profileHash:this.config.profileHash(profile),policyVersion:PAYMENT_TAX_POLICY,email:customer.email,nombreCliente:customer.nombreCompleto,estado:'PENDIENTE',ultimoError:null}});
+          profileHash:this.config.profileHash(profile),policyVersion:job.policyVersion,email:job.policyVersion === WEBPAY_POLICY ? null : customer.email,
+          nombreCliente:customer.nombreCompleto,estado:'PENDIENTE',ultimoError:null}});
       if (changed.count !== 1) throw new BadRequestException('El trabajo cambio; vuelve a consultar');
       await this.audit.record({idUsuario:user.idUsuario,accion:'PREPARAR_DTE_DATOS_CORREGIDOS',entidadAfectada:'tax_payment_job',
         valorNuevo:{idEmpresa,idPago,observation:observation.trim()}},tx);
