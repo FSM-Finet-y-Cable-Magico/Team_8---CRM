@@ -13,6 +13,7 @@ import { hasRole, isAdministrator } from '../common/roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { canActivateService } from '../services/service-activation.policy';
 import { TAX_DOCUMENT_ISSUER, TaxDocumentIssuer } from '../tax-document-issuance/tax-document-issuer.types';
+import { webpayMode } from '../tax-document-issuance/webpay-pilot';
 import { CreatePaymentZoneDto } from './dto/create-payment-zone.dto';
 import { CreateZoneRuleDto } from './dto/create-zone-rule.dto';
 import { RegisterPaymentDto } from './dto/register-payment.dto';
@@ -253,7 +254,7 @@ export class BillingService {
     if (!dto.pasarela.trim()) throw new BadRequestException('Debe indicar el medio de pago');
     const paymentDate = dto.fechaPago ? new Date(dto.fechaPago) : new Date();
     if (Number.isNaN(paymentDate.getTime())) throw new BadRequestException('Fecha de pago invalida');
-    const result = await this.billingTransaction(async tx => {
+    const { deferTax, ...result } = await this.billingTransaction(async tx => {
       // Read inside Serializable: concurrent partial payments cannot reuse a stale balance.
       const invoice = await tx.factura.findUnique({ where: { idFactura: dto.idFactura }, include: {
         pagos: true, prorrogasPago: APPROVED_EXTENSIONS,
@@ -286,6 +287,7 @@ export class BillingService {
           if (!same) throw new ConflictException('El codigo de transaccion ya existe con datos diferentes');
           const currentBalance = invoiceBalance(invoice);
           return {
+            deferTax: existing.pasarela.trim().toLowerCase() === 'webpay' && Boolean(webpayMode(contract.idEmpresa)),
             payment: existing,
             paidInFull: currentBalance.saldo === 0,
             saldoPendiente: currentBalance.saldo,
@@ -367,6 +369,9 @@ export class BillingService {
           });
         }
       }
+      // The Portal sends its authenticated confirmation after it receives idPago.
+      // Persist enrollment with the payment, without depending on the event store.
+      const pilot = dto.pasarela.trim().toLowerCase() === 'webpay' && webpayMode(contract.idEmpresa);
       const paymentAudit = await this.auditService.record({
         idUsuario: integration ? null : currentUser.idUsuario,
         accion: integration ? 'REGISTRAR_PAGO_G2' : 'REGISTRAR_PAGO', entidadAfectada: 'pago', idEntidadAfectada: payment.idPago,
@@ -374,6 +379,7 @@ export class BillingService {
           monto: dto.monto, saldoAnterior: balance.saldo, saldoNuevo: remaining.toNumber(), pagadaCompleta: paidInFull, serviciosReactivados: reactivatedServiceIds,
           ...(dto.codigoTransaccion?.trim() ? { pagoRequestHash: paymentRequestHash(dto, contract.idEmpresa),
             destinoPago: { idCuota: dto.idCuota ?? null, idConvenio: dto.idConvenio ?? null } } : {}),
+          ...(pilot ? { webpayPilot: pilot, fechaInformada: Boolean(dto.fechaPago) } : {}),
           ...(withdrawalServiceIds.length ? { serviciosSinReactivarPorRetiro: withdrawalServiceIds } : {}) },
       }, tx);
       if (dto.codigoTransaccion?.trim() && !paymentAudit) throw new ConflictException('No se pudo confirmar la auditoría del pago.');
@@ -381,7 +387,7 @@ export class BillingService {
         idUsuario: integration ? null : currentUser.idUsuario, accion: 'REACTIVAR_SERVICIO_POR_PAGO', entidadAfectada: 'contrato', idEntidadAfectada: contract.idContrato,
         valorAnterior: { estadoContrato: contract.estado }, valorNuevo: { estadoContrato: 'Activo', serviciosReactivados: reactivatedServiceIds },
       }, tx);
-      if (this.taxIssuer?.enqueuePayment) {
+      if (!pilot && this.taxIssuer?.enqueuePayment) {
         const technical = customer.datosTecnicos;
         const giro = technical && typeof technical === 'object' && !Array.isArray(technical) && typeof technical.giroTributario === 'string' ? technical.giroTributario : '';
         await this.taxIssuer.enqueuePayment(tx, { idEmpresa:contract.idEmpresa, idFactura:invoice.idFactura,idPago:payment.idPago,
@@ -390,10 +396,10 @@ export class BillingService {
           receiver:{rut:customer.rut ?? '',name:customer.nombreCompleto,giro,address:contract.direccionInstalacion ?? '',
             comuna:contract.comunaInstalacion ?? '',city:contract.ciudadInstalacion ?? '',email:customer.email} });
       }
-      return { payment, paidInFull, saldoPendiente: remaining.toNumber(), reactivatedServiceIds, duplicate: false };
+      return { deferTax: Boolean(pilot), payment, paidInFull, saldoPendiente: remaining.toNumber(), reactivatedServiceIds, duplicate: false };
     }, Boolean(dto.codigoTransaccion?.trim()));
     // Transaction has committed. Provider/SMTP failure must never undo or mask the payment.
-    if (!this.taxIssuer?.processPayment) return result;
+    if (deferTax || !this.taxIssuer?.processPayment) return result;
     let taxDocument: unknown;
     try { taxDocument = await this.taxIssuer.processPayment(result.payment.idPago); }
     catch { taxDocument = { state:'PENDIENTE', code:'TAX_POST_COMMIT_PROCESSING_PENDING' }; }

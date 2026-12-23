@@ -5,6 +5,8 @@ import { BillingReadService } from '../billing/billing-read.service';
 import { BillingService } from '../billing/billing.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { validateRut } from '../rut/rut.util';
+import { webpayMode } from '../tax-document-issuance/webpay-pilot';
+import { readWebpayLink } from '../tax-document-issuance/webpay-coverage';
 import { validateFacturacionClArtifactUrl } from '../tax-document-issuance/facturacion-cl-artifacts.client';
 import { G2ConfirmedPaymentDto, G2InvoiceQueryDto, G2WifiResult, G2WifiResultDto } from './g2-integration.dto';
 
@@ -156,11 +158,22 @@ export class G2IntegrationService {
 
   /** Respuesta complementaria G8 → G2 (02-10-2026, §10). Solo lee lo que dejó la emisión tributaria. */
   async paymentTaxDocument(idPago: number, idEmpresa: number) {
-    await this.paymentInCompany(idPago, idEmpresa);
+    const payment = await this.paymentInCompany(idPago, idEmpresa);
+    const invoice = payment.factura!;
+    const link = webpayMode(idEmpresa) && payment.pasarela?.trim().toLowerCase() === 'webpay'
+      ? await readWebpayLink(this.prisma, { idEmpresa, idCliente: payment.idCliente!, idFactura: invoice.idFactura,
+          idContrato: invoice.idContrato! }, idPago, invoice) : undefined;
+    if (link?.manual) {
+      // Manual URLs have not been verified as safe downloads. Return metadata only.
+      return { success: true, data: { id_pago: idPago, estado: 'GENERADO', motivo: null,
+        tipo_documento: link.manual.tipoDocumento, folio: link.manual.folioONumero,
+        fecha_emision: link.manual.fechaEmision.toISOString().slice(0, 10), email_estado: 'PENDIENTE', documento_url: null } };
+    }
     const [job, intents] = await Promise.all([
       this.prisma.taxPaymentJob.findUnique({ where: { idPago }, select: { idEmpresa: true, estado: true } }),
       this.prisma.taxEmissionIntent.findMany({
-        where: { idEmpresa, businessKey: `PAYMENT:${idPago}` },
+        where: link?.idIntencion ? { idEmpresa, idFactura: invoice.idFactura, idIntencion: link.idIntencion }
+          : { idEmpresa, businessKey: `PAYMENT:${idPago}` },
         select: { ambiente: true, estado: true, tipoDte: true, folio: true, fechaEnvio: true,
           emailEstado: true, artefactoUrl: true, artefactoEstado: true },
       }),
@@ -173,7 +186,7 @@ export class G2IntegrationService {
       try { documentoUrl = validateFacturacionClArtifactUrl(generated.artefactoUrl); } catch { documentoUrl = null; }
     }
     const ownJob = job?.idEmpresa === idEmpresa ? job : undefined;
-    const motivo = issued ? null
+    const motivo = issued || link?.decision === 'WAITING_CONFIRMATION' ? null
       : ownJob?.estado === 'DATOS_REQUERIDOS' ? 'DATOS_INCOMPLETOS'
       : ownJob?.estado === 'PENDIENTE' && !intents.length ? null
       : 'EMISION_NO_HABILITADA';

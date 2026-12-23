@@ -5,7 +5,11 @@ import { ControlBookModal } from './ControlBookModal';
 import { type InvoiceFocus, currency, dateLabel } from './control-book-model';
 import { type InstallmentDetail, installmentPaymentIds } from './control-book-installments';
 
-type Document = { intention: { estado: string; folio: string | null; artefactoEstado: string; artefactoUrl: string | null } | null };
+type Document = {
+  intention: { estado: string; ambiente?: string; folio: string | null; artefactoEstado: string; artefactoUrl: string | null } | null;
+  webpay?: { decision: string; manual?: { tipoDocumento: string; folioONumero: string } };
+  job?: { estado: string } | null;
+};
 function PaymentDocument({ id }: { id: number }) {
   const [document, setDocument] = useState<Document | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
@@ -17,6 +21,24 @@ function PaymentDocument({ id }: { id: number }) {
     return () => controller.abort();
   }, [id]);
   const doc = document?.intention;
+  const webpay = document?.webpay;
+  if (webpay) {
+    const manual = webpay.manual;
+    const review = webpay.decision === 'REVIEW_REVERSAL';
+    const sandbox = doc?.ambiente === 'sandbox';
+    const heading = review ? 'Reversa en revisión'
+      : manual ? (manual.tipoDocumento === 'BOLETA' ? 'Boleta registrada' : 'Factura registrada')
+      : sandbox ? 'Documento de prueba'
+      : doc?.folio ? 'Documento tributario'
+      : webpay.decision === 'WAITING_CONFIRMATION' ? 'Confirmación de Webpay pendiente'
+      : webpay.decision === 'RECEIPT_CANDIDATE' && !document?.job ? 'Simulación sin emisión'
+      : document?.job?.estado === 'PENDIENTE' ? 'Documento en proceso' : 'Respaldo en revisión';
+    if (review || manual || sandbox || !doc?.folio || doc.artefactoEstado !== 'DISPONIBLE' || !doc.artefactoUrl) {
+      const folio = manual?.folioONumero ?? doc?.folio;
+      return <div className="control-tax-document-file"><FileClock size={24} aria-hidden="true"/>
+        <div><strong>{heading}</strong><p>Pago #{id}{folio ? ` · Folio ${folio}` : ''}</p></div></div>;
+    }
+  }
   const link = doc?.estado === 'GENERADO' && doc.artefactoEstado === 'DISPONIBLE' && doc.artefactoUrl && /^https:\/\/www\.facturacion\.cl\/(sistema|plano)\/descargar\.php\?/.test(doc.artefactoUrl) ? doc.artefactoUrl : null;
   return <div className="control-tax-document-file">
     {link ? <><FileText size={22} aria-hidden="true"/><div><strong>Documento tributario</strong><p>Folio {doc?.folio ?? '—'}</p></div><a href={link} target="_blank" rel="noreferrer"><Download size={17} aria-hidden="true"/>Abrir documento</a></> : <><FileClock size={24} aria-hidden="true"/><div><strong>{loading ? 'Consultando documento…' : 'Documento tributario pendiente'}</strong><p>{error || 'Se mostrará aquí cuando esté disponible.'}</p></div></>}

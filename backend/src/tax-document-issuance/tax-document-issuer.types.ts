@@ -36,6 +36,7 @@ export interface TaxDocumentIssuer {
   processPayment?(idPago: number): Promise<unknown>;
 }
 export type PaymentTaxContext = {
+  webpaySandbox?: true;
   idEmpresa: number; idFactura: number; idPago: number; idCliente: number; monto: string;
   periodoMes: number; periodoAnio: number; fechaLimitePago: Date; tipoDocumento: string | null; folioExterno: string | null;
   receiver: { rut: string; name: string; giro: string; address: string; comuna: string; city: string; email: string | null };

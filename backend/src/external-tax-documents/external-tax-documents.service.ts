@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { webpayMode } from '../tax-document-issuance/webpay-pilot';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth.types';
 import { parseDateOnly } from '../common/date-rules';
@@ -244,6 +245,9 @@ export class ExternalTaxDocumentsService {
       if (id != null && (!Number.isSafeInteger(id) || id < 1 || id > 2147483647)) {
         throw new BadRequestException(`${field} debe ser un ID entero positivo del CRM; no un folio ni una referencia bancaria`);
       }
+    }
+    if (ids.idFactura && webpayMode(idEmpresa)) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(81278, ${ids.idFactura}::int)`;
     }
     const [customer, contract, invoice, charge] = await Promise.all([
       ids.idCliente ? tx.cliente.findUnique({ where: { idCliente: ids.idCliente }, select: { idCliente: true, idEmpresa: true } }) : null,
