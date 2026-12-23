@@ -14,6 +14,8 @@ export class MessagingConfig {
   readonly mode: 'disabled'|'mock'|'meta';
   readonly companies:MetaCompany[];
   readonly version:string;
+  readonly inbound: ReadonlySet<number>;
+  readonly outboundPaused: ReadonlySet<number>;
   constructor(private readonly env:ConfigService) {
     const mode=env.get<string>('WHATSAPP_PROVIDER')?.trim() || 'disabled';
     if (!['disabled','mock','meta'].includes(mode)) throw new Error('WHATSAPP_PROVIDER_INVALID');
@@ -40,19 +42,34 @@ export class MessagingConfig {
       }
       ids.add(row.idEmpresa);aliases.add(row.alias);phones.add(row.phoneNumberId);return row;
     });
+    const companySet = (key:string): ReadonlySet<number> => {
+      let list: unknown;
+      try { list = JSON.parse(env.get<string>(key) || '[]'); } catch { return fail(); }
+      if (!Array.isArray(list) || list.some(id => !ids.has(id)) || new Set(list).size !== list.length) return fail();
+      return new Set(list);
+    };
+    this.inbound = companySet('WHATSAPP_INBOUND_COMPANIES');
+    this.outboundPaused = companySet('WHATSAPP_OUTBOUND_PAUSED_COMPANIES');
     if (this.mode==='meta') {
       if (!/^v\d{1,3}\.0$/.test(this.version) || !this.companies.length) fail();
-      for (const company of this.companies) this.credentials(company);
+      for (const company of this.companies) {
+        this.webhookCredentials(company);
+        if (!this.outboundPaused.has(company.idEmpresa)) this.outboundToken(company);
+      }
     }
   }
   company(id:number) { return this.companies.find(c=>c.idEmpresa===id); }
-  credentials(company:MetaCompany) {
-    const secret=(suffix:string)=>{
-      const value=this.env.get<string>(`WHATSAPP_${company.alias}_${suffix}`)?.trim();
-      if (!value || /\s/.test(value)) throw new Error('WHATSAPP_CREDENTIALS_MISSING');
-      return value;
-    };
-    return {accessToken:secret('ACCESS_TOKEN'),appSecret:secret('APP_SECRET'),verifyToken:secret('VERIFY_TOKEN')};
+  private secret(company:MetaCompany,suffix:string) {
+    const value=this.env.get<string>(`WHATSAPP_${company.alias}_${suffix}`)?.trim();
+    if (!value || /\s/.test(value)) throw new Error('WHATSAPP_CREDENTIALS_MISSING');
+    return value;
+  }
+  webhookCredentials(company:MetaCompany) {
+    return {appSecret:this.secret(company,'APP_SECRET'),verifyToken:this.secret(company,'VERIFY_TOKEN')};
+  }
+  outboundToken(company:MetaCompany) {
+    if (this.outboundPaused.has(company.idEmpresa)) throw new Error('WHATSAPP_OUTBOUND_PAUSED');
+    return this.secret(company,'ACCESS_TOKEN');
   }
   template(id:number,key:TemplateKey) {
     const company=this.company(id),template=company?.templates[key];
@@ -60,6 +77,7 @@ export class MessagingConfig {
     return {company,template};
   }
   validate(input:OutboundMessage) {
+    if (this.outboundPaused.has(input.idEmpresa)) throw new Error('WHATSAPP_OUTBOUND_PAUSED');
     if (!Number.isSafeInteger(input.idCliente) || input.idCliente<1 || !validPhone(input.destinationPhone) ||
         !/^[a-f0-9-]{36}$/.test(input.correlationId)) throw new Error('WHATSAPP_INPUT_INVALID');
     const selected=this.template(input.idEmpresa,input.templateKey);
