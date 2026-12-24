@@ -62,6 +62,30 @@ test('documento tributario solo consulta pagos completados y muestra pendiente s
   }
 });
 
+test('SC-278 distingue simulación, folio previo y reversa sin habilitar una descarga de prueba', async t => {
+  for (const [webpay, intention, label] of [
+    [{ decision: 'WAITING_CONFIRMATION' }, null, 'Confirmación de Webpay pendiente'],
+    [{ decision: 'RECEIPT_CANDIDATE' }, null, 'Simulación sin emisión'],
+    [{ decision: 'LINK_EXISTING', manual: { tipoDocumento: 'BOLETA', folioONumero: '987' } }, null, 'Folio 987'],
+    [{ decision: 'REVIEW_REVERSAL' }, { folio: '123' }, 'Reversa en revisión'],
+    [{ decision: 'RECEIPT_CANDIDATE' }, { folio:'123', ambiente:'sandbox', estado:'GENERADO', artefactoEstado:'DISPONIBLE',
+      artefactoUrl:'https://www.facturacion.cl/plano/descargar.php?FAKE' }, 'Documento de prueba'],
+  ]) {
+    const api = { get: async path => ({data: path.startsWith('/billing') ? detail(52, {
+      estadoCalculado:'Pagada',saldo:0,pagado:20000,pagos:[{idPago:7,fechaPago:'2026-11-12'}],
+    }) : { webpay, intention }}) };
+    const { ControlBookTaxDocument } = compile('ControlBookTaxDocument.tsx', {
+      '../../api':{api,apiErrorMessage:e=>e.message}, './control-book-model':model,
+      './control-book-installments':installmentHelpers, './ControlBookModal':{ControlBookModal:Modal},
+    });
+    let tree;
+    await act(async()=>{ tree=create(React.createElement(ControlBookTaxDocument,{invoice:{idFactura:52,idCliente:10,idEmpresa:2},scope:'2',onClose(){}})); });
+    t.after(async()=>{await act(async()=>tree.unmount());});
+    assert.ok(textOf(tree.toJSON()).includes(label));
+    assert.equal(tree.root.findAllByType('a').length,0);
+  }
+});
+
 test('pago de cuota conserva su identidad y limita el abono a su saldo real',async t=>{
   const allocations={idConvenio:18,idEmpresa:2,idFactura:52,estadoConvenio:'APROBADO',cuotas:[{idCuota:81,numero:1,monto:'10000',imputado:'5000',saldo:'5000',fechaVencimiento:'2026-12-10',estado:'PARCIAL'}],operaciones:[]};
   const h=await payment(t,{detail:{convenios:[{idConvenio:18,estado:'APROBADO'}]},allocations});
