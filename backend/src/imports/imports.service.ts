@@ -5,7 +5,9 @@ import { isAdministrator } from '../common/roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { validateRut } from '../rut/rut.util';
 import { canActivateService } from '../services/service-activation.policy';
-import { parseHistoricalBook, readImportMatrix } from './historical-book-file';
+import { parseHistoricalSource, readImportMatrix } from './historical-book-file';
+import { parsePortfolio } from './current-portfolio-file';
+import { CurrentPortfolioService } from './current-portfolio.service';
 import { HistoricalBookImportService } from './historical-book-import.service';
 
 type RawRow = Record<string, unknown>;
@@ -39,20 +41,28 @@ export class ImportsService {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     @Optional() private readonly historicalBook?: HistoricalBookImportService,
+    @Optional() private readonly portfolio?: CurrentPortfolioService,
   ) {}
 
-  async importClients(file: Express.Multer.File | undefined, currentUser: AuthUser, requestedCompanyId?: number) {
+  async importClients(file: Express.Multer.File | undefined, currentUser: AuthUser, requestedCompanyId?: number, reviewId?: string) {
     if (!file) {
       throw new BadRequestException('Archivo no informado');
     }
 
     const idEmpresa = this.resolveCompanyId(currentUser, requestedCompanyId);
-    const historical = await parseHistoricalBook(file);
+    const source = await readImportMatrix(file);
+    const portfolio = parsePortfolio(source);
+    if (portfolio) {
+      if (!this.portfolio) throw new BadRequestException('La importación de cartera no está disponible');
+      return this.portfolio.import(portfolio, currentUser, idEmpresa, reviewId);
+    }
+    if (reviewId) throw new BadRequestException('El archivo ya no corresponde a la cartera revisada');
+    const historical = parseHistoricalSource(file, source);
     if (historical) {
       if (!this.historicalBook) throw new BadRequestException('El importador histórico no está disponible');
       return this.historicalBook.import(historical, currentUser, idEmpresa);
     }
-    const rows = await this.parseFile(file);
+    const rows = this.parseRows(source.matrix);
 
     if (!rows.length) {
       throw new BadRequestException('El archivo no contiene filas');
@@ -211,12 +221,18 @@ export class ImportsService {
   async previewClients(file: Express.Multer.File | undefined, user: AuthUser, requestedCompanyId?: number, sheet?: string) {
     if (!file) throw new BadRequestException('Archivo no informado');
     const idEmpresa = this.resolveCompanyId(user, requestedCompanyId);
-    const historical = await parseHistoricalBook(file, sheet);
+    const source = await readImportMatrix(file, sheet);
+    const portfolio = parsePortfolio(source);
+    if (portfolio) {
+      if (!this.portfolio) throw new BadRequestException('La importación de cartera no está disponible');
+      return this.portfolio.preview(portfolio, user, idEmpresa);
+    }
+    const historical = parseHistoricalSource(file, source);
     if (historical) {
       if (!this.historicalBook) throw new BadRequestException('El importador histórico no está disponible');
       return this.historicalBook.preview(historical, user, idEmpresa);
     }
-    const rows = await this.parseFile(file);
+    const rows = this.parseRows(source.matrix);
     const { normalized, rejected } = this.normalizeRows(rows);
     const seen = new Set<string>();
     const prepared = normalized.map(row => {
@@ -241,8 +257,7 @@ export class ImportsService {
       policy: rejectionRate > MAX_REJECTION_RATE ? 'Más del 30% de las filas del formato general requieren revisión.' : 'Los registros sin tipo explícito se incorporan como clientes; solo las filas marcadas prospecto crean prospectos.' };
   }
 
-  private async parseFile(file: Express.Multer.File): Promise<RawRow[]> {
-    const { matrix } = await readImportMatrix(file);
+  private parseRows(matrix: string[][]): RawRow[] {
     const headerIndex = matrix.slice(0, 20).findIndex(row => row.some(cell => cell.trim().toLowerCase() === 'rut'));
     if (headerIndex < 0) throw new BadRequestException('No se encontró una columna RUT en el archivo');
     const headers = matrix[headerIndex];

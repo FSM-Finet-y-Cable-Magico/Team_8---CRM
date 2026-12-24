@@ -112,3 +112,15 @@ test('cambiar de archivo invalida la revisión anterior', async t => {
   assert.equal(h.calls[1][1].get('file').name, 'dos.xlsx');
   assert.equal(h.refreshed(), 0);
 });
+
+test('la cartera vigente envía la revisión confirmada y distingue servicios de antecedentes', async t => {
+  const h = await harness(t, async path => ({ data: path.endsWith('/preview')
+    ? { ...preview, formatVersion: 'CARTERA_VIGENTE_V3', reviewId: 'revision-qa' }
+    : { ...imported, importedServices: 8, addedHistory: 2 } }));
+  assert.match(h.tree.root.findByType('a').props.href, /Clientes_vigentes.*\.xlsx$/);
+  await h.selectFile(upload('cartera.xlsx'));
+  await h.submit();
+  await h.submit();
+  assert.deepEqual(h.calls[1][2].params, { idEmpresa: 1, reviewId: 'revision-qa' });
+  assert.match(h.text(), /8 servicios incorporados y 2 antecedentes agregados/);
+});

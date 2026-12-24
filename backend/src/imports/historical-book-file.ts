@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { parse } from 'csv-parse/sync';
 import { createHash } from 'node:crypto';
 import { validateRut } from '../rut/rut.util';
@@ -26,6 +27,30 @@ export type HistoricalBookRow = {
 };
 export type HistoricalBookFile = { version: 'LIBRO_CONTROL_HISTORICO_V2'; sheet: string; rows: HistoricalBookRow[] };
 
+async function loadWorkbook(buffer: Buffer) {
+  // Only cell values are imported. Table references may be absolute in OOXML.
+  const options = { ignoreNodes: ['tableParts', 'dataValidations', 'conditionalFormatting'] };
+  const workbook = new ExcelJS.Workbook();
+  try {
+    await workbook.xlsx.load(buffer as never, options);
+    return workbook;
+  } catch {
+    // ExcelJS 4.4 expects SpreadsheetML in the default namespace. Some exporters
+    // use the equivalent x: namespace. Normalize only this in-memory read copy.
+    const zip = await JSZip.loadAsync(buffer);
+    const namespace = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+    const root = await zip.file('xl/workbook.xml')?.async('string');
+    if (!root?.includes('<x:workbook') || !root.includes(namespace)) throw new Error('XLSX inválido');
+    for (const entry of zip.file(/^xl\/(workbook|styles|sharedStrings|worksheets\/sheet\d+|tables\/table\d+)\.xml$/)) {
+      const xml = await entry.async('string');
+      if (xml.includes(namespace)) zip.file(entry.name, xml.replace(namespace, namespace.replace('xmlns:x', 'xmlns')).replace(/<(\/?)x:/g, '<$1'));
+    }
+    const alternate = new ExcelJS.Workbook();
+    await alternate.xlsx.load(await zip.generateAsync({ type: 'nodebuffer' }) as never, options);
+    return alternate;
+  }
+}
+
 export async function readImportMatrix(file: Express.Multer.File, requestedSheet?: string) {
   if (!file.buffer.length || file.buffer.length > 5 * 1024 * 1024) throw new BadRequestException('El archivo debe contener datos y no superar 5 MB');
   if (/\.csv$/i.test(file.originalname)) {
@@ -43,13 +68,14 @@ export async function readImportMatrix(file: Express.Multer.File, requestedSheet
     }
   }
   if (!/\.xlsx$/i.test(file.originalname)) throw new BadRequestException('Selecciona un archivo CSV o XLSX');
-  const workbook = new ExcelJS.Workbook();
-  try { await workbook.xlsx.load(file.buffer as never); } catch { throw new BadRequestException('El archivo no es un Excel XLSX válido'); }
-  const sheet = requestedSheet ? workbook.getWorksheet(requestedSheet) : workbook.getWorksheet('LIBRO CONTROL') ?? workbook.worksheets[0];
+  const workbook = await loadWorkbook(file.buffer).catch(() => { throw new BadRequestException('El archivo no es un Excel XLSX válido'); });
+  const sheet = workbook.getWorksheet('Vigentes') ?? (requestedSheet ? workbook.getWorksheet(requestedSheet) : workbook.getWorksheet('LIBRO CONTROL') ?? workbook.worksheets[0]);
   if (!sheet) throw new BadRequestException('La hoja solicitada no existe');
   if (sheet.rowCount > 10001) throw new BadRequestException('El máximo por archivo es 10.000 filas');
   const matrix: string[][] = [];
   const originalMatrix: string[][] = [];
+  // The portfolio parser reads typed cells from both sheets directly.
+  if (sheet.name === 'Vigentes') return { sheet: sheet.name, matrix, originalMatrix, workbook };
   for (let i = 1; i <= sheet.rowCount; i++) {
     const row = sheet.getRow(i);
     matrix.push(Array.from({ length: row.cellCount }, (_, column) => cellText(row.getCell(column + 1).value)));
@@ -58,11 +84,14 @@ export async function readImportMatrix(file: Express.Multer.File, requestedSheet
       return value != null && typeof value === 'object' ? JSON.stringify(value) : String(value ?? '');
     }));
   }
-  return { sheet: sheet.name, matrix, originalMatrix };
+  return { sheet: sheet.name, matrix, originalMatrix, workbook };
 }
 
 export async function parseHistoricalBook(file: Express.Multer.File, requestedSheet?: string): Promise<HistoricalBookFile | null> {
-  const source = await readImportMatrix(file, requestedSheet);
+  return parseHistoricalSource(file, await readImportMatrix(file, requestedSheet));
+}
+
+export function parseHistoricalSource(file: Express.Multer.File, source: Awaited<ReturnType<typeof readImportMatrix>>): HistoricalBookFile | null {
   let matrix = source.matrix;
   let embedded = false;
   const csvLine = (line: string) => (parse(line, { relax_column_count: true, trim: true }) as string[][])[0] ?? [];

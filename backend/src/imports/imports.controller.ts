@@ -31,8 +31,9 @@ export class ImportsController {
     @UploadedFile() file: Express.Multer.File,
     @CurrentUser() user: AuthUser,
     @Query('idEmpresa') idEmpresa?: string,
+    @Query('reviewId') reviewId?: string,
   ) {
-    return this.importsService.importClients(file, user, idEmpresa ? Number(idEmpresa) : undefined);
+    return this.importsService.importClients(file, user, idEmpresa ? Number(idEmpresa) : undefined, reviewId);
   }
 
   @Post('control-book/preview')
