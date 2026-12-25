@@ -17,6 +17,23 @@ La simulación solo propone una boleta para una operación completa, pagada una 
 
 ## 3. Prueba conjunta con G2
 
+### Matriz de decisión por empresa en pruebas
+
+Cada emisor debe confirmar por escrito el tratamiento del período, voucher, abonos, convenios, reversas y documento de origen. Registrar la empresa, el responsable, la fecha de vigencia y la evidencia de aprobación antes de considerar una salida real. Ningún valor de esta matriz habilita producción.
+
+| Valor en `G8_WEBPAY_RULES` | Caso con pago completo confirmado y sin respaldo previo | Resultado |
+| --- | --- | --- |
+| Ausente | No existe acuerdo o la regla cambió entre el pago y su confirmación | Revisión sin emisión. |
+| `PERIODIC` | La venta se documenta en su ciclo de facturación | Revisar el período sin emitir por el pago. |
+| `VOUCHER` | Falta validar la referencia al voucher original | Revisar el comprobante. No asumir su validez por la presencia de un PDF. |
+| `RECEIPT_ON_FULL_PAYMENT` | Una venta pagada en su totalidad, sin convenio ni abonos y con datos válidos | Candidato a boleta solo en simulación o emisión en sandbox. |
+
+Para ensayar el último caso con datos ficticios, configurar en todas las réplicas `G8_WEBPAY_RULES={"1":"RECEIPT_ON_FULL_PAYMENT"}` junto al ambiente del paso 2. La regla se registra con el pago. Una regla nueva no autoriza pagos anteriores. Si se retira la autorización, el trabajador deja de despachar tareas pendientes de este piloto. Revisar esas tareas antes de restituirla. La configuración por sí sola no inscribe una empresa en el piloto.
+
+La cobertura ya documentada tiene prioridad sobre la nueva emisión. Los abonos, antecedentes inciertos y reversas requieren revisión. Una reversa posterior conserva la referencia al folio. Este piloto no emite notas de crédito ni modifica deudas para resolver una reversa.
+
+### Secuencia de verificación
+
 1. En una base de pruebas aplicar como propietario `db/g8/migrations/006_webpay_reconciliation.sql`. Si el backend usa el rol g8_app, aplicar también el archivo `006_webpay_reconciliation.grants.sql`. Solo G8 lee e inserta en el esquema privado. No se requieren cambios en las tablas compartidas ni permisos para G2.
 2. En todas las instancias de G8 del ambiente de prueba configurar `G8_WEBPAY_PILOT={"1":"simulate"}` para la empresa de ejemplo. Mantener deshabilitada la emisión real. Al iniciar se verifican los permisos para los avisos. Sin la variable o con `{}` se conserva la operación anterior. No combinar versiones distintas del backend en el piloto.
 3. Registrar un pago nuevo de Webpay de integración con fecha, orden y autorización. Usar la ruta habitual según corresponda. El CRM guarda la marca del piloto en la auditoría del pago y espera la confirmación. El valor de pasarela debe ser `webpay`, sin distinción de mayúsculas. No se incorporan pagos históricos.

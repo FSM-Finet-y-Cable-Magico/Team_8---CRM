@@ -43,6 +43,8 @@ async function main() {
     FACTURACION_CL_QA_SANDBOX_CREDENTIALS: JSON.stringify({ usuario: 'FAKE', rut: '66666666-6', clave: 'FAKE' }) });
   const audit = new AuditService(db);
   const pilot = mode => { process.env.G8_WEBPAY_PILOT = JSON.stringify({ [idEmpresa]: mode }); };
+  const policy = rule => { process.env.G8_WEBPAY_RULES = JSON.stringify({ [idEmpresa]: rule }); };
+  policy('RECEIPT_ON_FULL_PAYMENT');
   pilot('simulate');
   let sends = 0, uncertain = false, pdfReady = false;
   global.fetch = async url => {
@@ -65,7 +67,8 @@ async function main() {
   const portal = new G2IntegrationService(db, {}, billing, audit);
   let sequence = 0;
   async function invoice() {
-    return (await db.factura.create({ data: { idContrato, periodoMes: ++sequence, periodoAnio: 2026,
+    const period = sequence++;
+    return (await db.factura.create({ data: { idContrato, periodoMes: period % 12 + 1, periodoAnio: 2026 + Math.floor(period / 12),
       monto: 19990, tipoDocumento: 'boleta', fechaLimitePago: new Date('2026-12-10'), estado: 'Pendiente' } })).idFactura;
   }
   async function pay(idFactura, idCuota) {
@@ -139,7 +142,21 @@ async function main() {
   assert.equal(await db.taxPaymentJob.count(), 0);
   console.log('PASS out-of-order partial reversals, cumulative limit, no new debt or job');
 
-  for (const scenario of ['reversal', 'manual', 'normal']) {
+  for (const [rule,expected] of [[undefined,'REVIEW_POLICY'],['PERIODIC','REVIEW_PERIOD'],['VOUCHER','REVIEW_VOUCHER']]) {
+    policy(rule);
+    const event = await pay(await invoice());
+    assert.equal((await send(event)).data.decision,expected);
+    assert.equal((await issuer.paymentState(event.id_pago,user)).webpay.decision,expected);
+    assert.equal(await db.pago.count({where:{idFactura:event.id_factura}}),1);
+  }
+  const beforeChange = await pay(await invoice());
+  policy('RECEIPT_ON_FULL_PAYMENT');
+  assert.equal((await send(beforeChange)).data.decision,'REVIEW_POLICY');
+  assert.equal(await db.taxPaymentJob.count(),0);
+  assert.equal(sends,0);
+  console.log('PASS no policy, periodic, unverified voucher and changed rule preserve payments without issuing');
+
+  for (const scenario of ['reversal', 'manual', 'policy', 'normal']) {
     const e = await pay(await invoice());
     assert.equal((await send(e)).data.decision, 'RECEIPT_CANDIDATE');
     const job = await db.taxPaymentJob.findUniqueOrThrow({ where: { idPago: e.id_pago } });
@@ -151,7 +168,9 @@ async function main() {
     assert.equal(await issuer.store.claim(intent, claim), true);
     if (scenario === 'reversal') await send(reversal(e, 19990, 4));
     if (scenario === 'manual') await manual(e.id_factura, '988');
+    if (scenario === 'policy') policy('PERIODIC');
     assert.equal(await issuer.store.beginDispatch(intent, claim), scenario === 'normal');
+    policy('RECEIPT_ON_FULL_PAYMENT');
     if (scenario === 'normal') {
       await issuer.store.finish(intent, claim, { estado: 'GENERADO', folio: '999' });
       assert.equal((await portal.paymentTaxDocument(e.id_pago, idEmpresa)).data.folio, null);
@@ -175,7 +194,14 @@ async function main() {
   assert.equal(after.intention.emailEstado, 'SIMULADO');
   assert.equal((await portal.paymentTaxDocument(good.id_pago, idEmpresa)).data.folio, null);
   assert.equal(sends, 1);
-  console.log('PASS simulated provider, same folio after PDF recovery, no real email');
+  const partial = reversal(good, 4000, 6);
+  await send(partial);
+  assert.equal((await send(partial)).data.duplicado,true);
+  const reviewed = await issuer.paymentState(good.id_pago,user);
+  assert.equal(reviewed.webpay.decision,'REVIEW_REVERSAL');
+  assert.equal(reviewed.intention.folio,'998');
+  assert.equal(sends,1);
+  console.log('PASS simulated provider, same folio after PDF recovery and partial reversal, no real email');
 
   uncertain = true;
   const delayed = await pay(await invoice());
