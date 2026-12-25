@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es-CL"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Límites de deuda · Taller comercial</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7f6;color:#192f30;font:16px/1.45 Calibri,Arial,sans-serif}
+main{max-width:1120px;margin:2rem auto;padding:0 20px}header,section{margin-bottom:20px}
+h1,h2,p{margin:0 0 10px}h1{font-size:2rem;line-height:1.15}h2{font-size:1.22rem}
+small{color:#3f615c;font-size:.9rem}header small{letter-spacing:.08em;font-weight:bold}
+section{padding:22px;background:white;border:1px solid #d7e4e0;border-radius:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:14px}
+label{font-weight:600;font-size:.95rem}input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{display:block;background:white;font-weight:400;padding:8px;width:100%;border-radius:6px;border:1px solid #9aafa9;margin-top:4px}
+textarea{min-height:72px;resize:vertical}button{background:#176c60;color:white;border:1px solid #176c60;padding:8px 15px;border-radius:7px;cursor:pointer}
+button+button{background:white;color:#176c60}nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+#state{font-weight:bold;color:#854f0c;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:.96rem}
+td,th{text-align:left;padding:9px;border-bottom:1px solid #dfebe8;vertical-align:top}th{background:#edf5f2}
+td:nth-child(2),td:nth-child(3){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td:last-child{font-weight:600}tr[data-flag="true"] td:last-child{color:#96500c}
+.wide{overflow:auto}footer{font-size:.9rem;color:#475f59}#summary{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:600px){section{padding:12px}main{padding:0 10px}h1{font-size:1.65rem}table{font-size:.84rem}td,th{padding:6px}}
+@media print{body{background:white;font-size:11pt}main{margin:0;padding:0}section{padding:4px;border:0}nav,.grid,.draft,textarea,label.notes{display:none}tr{break-inside:avoid}.wide{overflow:visible}table{font-size:10pt}td,th{padding:5px}#summary{display:block}}
+@media print{section:first-of-type h2{display:none}#state{color:black}}
+</style></head>
+<body><main>
+<header><small>CRM · TALLER COMERCIAL / SC-286</small>
+<h1>Límites de deuda y cuentas pendientes</h1>
+<p>Compare qué casos pasarían a revisión antes de acordar una regla. Esta simulación usa datos ficticios, funciona sin conexión y no cambia el CRM.</p></header>
+<form id="form" autocomplete="off">
+<section><h2>1. Criterio que se quiere comparar</h2>
+<p class="draft">Complete uno o ambos límites en pesos enteros y cantidad de documentos. Para comparar otra empresa, imprima primero la propuesta y limpie los campos.</p>
+<div class="grid">
+<label>Empresa<input name="empresa" placeholder="Nombre de la empresa" maxlength="80"></label>
+<label>Monto máximo en pesos<input name="amount" type="number" min="0" max="9999999999" step="1" placeholder="Sin definir"></label>
+<label>Máximo de documentos<input name="count" type="number" min="0" max="999" step="1" placeholder="Sin definir"></label>
+<label>Unidad de cálculo<select name="unit"><option value="cliente">Cliente</option><option value="contrato">Contrato</option><option value="servicio">Servicio</option></select></label>
+<label>Documentos incluidos<select name="scope"><option value="late">Solo vencidos</option><option value="all">Todos los impagos</option></select></label>
+<label>Días corridos de gracia<input name="days" type="number" min="0" max="365" step="1" placeholder="Sin definir"></label>
+<label>Revisar al<select name="equal"><option value="no">Superar el máximo</option><option value="yes">Alcanzar el máximo</option></select></label>
+<label>Con dos límites, revisar si<select name="match"><option value="any">Se cumple alguno</option><option value="both">Se cumplen ambos</option></select></label>
+<label>Cargos por visita<select name="charges"><option value="review">Revisar por separado</option><option value="include">Sumar al saldo</option><option value="exclude">Excluir</option></select></label>
+<label>Deuda histórica confirmada<select name="history"><option value="review">Revisar por separado</option><option value="include">Sumar al saldo</option><option value="exclude">Excluir</option></select></label>
+</div>
+<nav><button type="button" id="example">Usar ejemplo ficticio</button><button type="reset">Limpiar</button><button type="button" id="print">Imprimir o guardar PDF</button></nav>
+<div id="state" role="status"></div></section>
+<section><h2>2. Casos de prueba</h2>
+<p id="caption"></p><div class="wide">
+<table><thead><tr><th>Situación</th><th>Saldo evaluado</th><th>Docs.</th><th>Resultado propuesto</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small>Cada fila es independiente y corresponde a una sola empresa. Un saldo cero nunca activa la revisión por límite. Los convenios y datos dudosos requieren una decisión adicional.</small>
+</section>
+<section><h2>3. Acuerdo por confirmar</h2>
+<div class="grid"><label>Acción esperada<input name="action" placeholder="Por definir"></label><label>Responsable y plazo<input name="owner"></label><label>Vigencia propuesta<input name="date" type="date"></label></div>
+<label class="notes">Excepciones, autorizaciones y observaciones<textarea name="notes" placeholder="Anote quién aprueba, el motivo, la fecha de término y las decisiones pendientes. Evite datos de clientes."></textarea></label>
+<p id="summary"></p></section>
+</form>
+<footer>Documento de trabajo. Los valores se mantienen únicamente durante esta sesión. La simulación no envía avisos, suspende servicios ni autoriza cobros.</footer>
+<script id="engine">
+'use strict';
+function evaluate(policy, records) {
+  let amount=0, count=0;
+  const manual=why=>({amount:null,count:null,label:why,flag:false});
+  for (const r of records) {
+    if (r.company!==policy.company || r[policy.unit]!==1) continue;
+    if (r.closed) continue;
+    if (r.unknown) return manual('Conciliar el saldo');
+    if (r.history && policy.history==='exclude') continue;
+    if (r.history && policy.history==='review') return manual('Validar la deuda histórica');
+    if (r.charge && policy.charges==='review') return manual('Revisar el cargo');
+    const balance=Math.max(0,r.total+(policy.charges==='include' ? r.charge||0 : 0)-(r.paid||0));
+    if (!balance) continue;
+    if (r.agreement) return manual(r.agreement==='late'?'Revisar cuota atrasada':'Revisar convenio al día');
+    if (policy.scope==='late' && r.daysLate<=policy.days) continue;
+    amount+=balance;
+    count++;
+  }
+  const limits=[];
+  function compare(value,limit,name){
+    if(limit!==null) limits.push({name,met:policy.equal==='yes'?value>=limit:value>limit});
+  }
+  compare(amount,policy.amount,'monto');
+  compare(count,policy.count,'cantidad');
+  const hits=limits.filter(x=>x.met);
+  const flag=count>0 && hits.length>0 && (policy.match==='any'||hits.length===limits.length);
+  return {amount,count,flag,label:flag?'Revisar por '+hits.map(x=>x.name).join(' y '):'Sin acción por límite'};
+}
+
+function cases(p) {
+  const doc=(total,extra={})=>({company:p.company,cliente:1,contrato:1,servicio:1,total,daysLate:p.days+1,...extra});
+  const rows=[];
+  const add=(name,...records)=>rows.push({name,...evaluate(p,records)});
+  const m=p.amount??20000, n=p.count;
+  const split=(total,k)=>Array.from({length:k},(_,i)=>doc(Math.floor(total/k)+(i<total%k?1:0)));
+  if(p.amount!==null) {
+    if(m>0)add('Un peso bajo el máximo',doc(m-1));
+    add('Monto exacto',doc(m));
+    add('Un peso sobre el máximo',doc(m+1));
+  }
+  if(p.count!==null) {
+    const total=Math.max(m+1,n+1);
+    for(const k of [n-1,n,n+1].filter(k=>k>=0)) {
+      add(k===0?'Sin documentos pendientes':k===n?'Cantidad exacta':k<n?'Un documento menos':'Un documento más',...split(total,k));
+    }
+    if(p.amount!==null){
+      const k=p.equal==='yes'?Math.max(1,n):n+1;
+      const low=m-(p.equal==='yes'?1:0);
+      if(n>(p.equal==='yes'?1:0)) add('Solo se cumple el monto',doc(m+1));
+      if(low>=k) add('Solo se cumple la cantidad',...split(low,k));
+      add('Se cumplen los dos límites',...split(Math.max(m+1,k),k));
+    }
+  }
+  const total=Math.max(2,m+1);
+  add('Abono de $2',doc(total,{paid:2}));
+  add('Mismo abono más un cargo de $3',doc(total,{paid:2,charge:3}));
+  add('Pago completo',doc(total,{paid:total}));
+  add('Documento anulado',doc(total,{closed:true}));
+  add('Prórroga aprobada, vence mañana',doc(total,{daysLate:-1}));
+  add('Vence hoy',doc(total,{daysLate:0}));
+  if(p.scope==='late') {
+    add('Último día de gracia o vencimiento',doc(total,{daysLate:p.days}));
+    add('Primer día después de la gracia',doc(total));
+  }
+  add('Convenio vigente',doc(total,{agreement:'current'}));
+  add('Convenio con cuota vencida',doc(total,{agreement:'late'}));
+  const half=Math.floor(total/2);
+  add('Dos servicios del mismo contrato',doc(half),doc(total-half,{servicio:2}));
+  add('Dos domicilios con contratos distintos',doc(half),doc(total-half,{contrato:2,servicio:2}));
+  add('Segundo domicilio al día',doc(half),doc(total-half,{contrato:2,servicio:2,paid:total-half}));
+  add('Solo existe deuda en otra empresa',doc(total,{company:null}));
+  add('Saldo anterior confirmado',doc(total,{history:true}));
+  add('Saldo sin detalle o abono en revisión',doc(total,{unknown:true}));
+  return rows;
+}
+</script>
+<script>
+const form=document.getElementById('form'), field=k=>form.elements.namedItem(k);
+const el=id=>document.getElementById(id);
+const money=new Intl.NumberFormat('es-CL',{style:'currency',currency:'CLP'});
+const number=k=>field(k).value===''?null:field(k).valueAsNumber;
+let demo=false;
+function render(){
+  const p=Object.fromEntries(new FormData(form));
+  p.match=field('match').value;
+  p.company=p.empresa.trim();
+  p.amount=number('amount');p.count=number('count');p.days=number('days');
+  field('days').disabled=p.scope==='all';
+  field('match').disabled=p.count===null||p.amount===null;
+  const valid=form.checkValidity()&&p.company&&(p.amount!==null||p.count!==null)&&(p.scope==='all'||p.days!==null);
+  const list=el('rows');
+  list.replaceChildren();
+  el('print').disabled=!valid;
+  el('state').textContent=!valid?'Indique empresa, al menos un límite y, para vencidos, los días de gracia. Puede usar cero.':
+    demo?'Ejemplo ficticio · sin aprobación comercial':'Propuesta en evaluación · sin aprobación comercial';
+  el('caption').textContent=valid?'Se evalúa el primer '+p.unit+' de cada ejemplo. '+(p.scope==='late'?'El atraso se cuenta desde el vencimiento efectivo, incluida una prórroga aprobada.':'Se incluyen cuentas impagas aunque todavía no hayan vencido.'):'Los resultados aparecerán al completar los criterios.';
+  el('summary').textContent='';
+  if(!valid)return;
+  for(const row of cases(p)){
+    const tr=list.insertRow();
+    tr.dataset.flag=String(row.flag);
+    for(const text of [row.name,row.amount===null?'—':money.format(row.amount),row.count??'—',row.label])tr.insertCell().textContent=text;
+  }
+  el('summary').textContent=Array.from(form.elements).filter(e=>e.name&&!e.disabled).map(e=>e.labels[0].firstChild.textContent+' — '+(e.selectedOptions?e.selectedOptions[0].text:e.value||'Por definir')).join('\n');
+}
+el('example').onclick=()=>{
+  if(Array.from(form.elements).some(e=>e.name&&e.value&&e.tagName!=='SELECT')&&!confirm('¿Reemplazar los datos actuales por un ejemplo ficticio?'))return;
+  form.reset();demo=true;
+  Object.entries({empresa:'Empresa de ejemplo',amount:30000,count:2,days:3}).forEach(([k,v])=>field(k).value=v);
+  render();
+};
+form.oninput=render;
+form.onsubmit=e=>e.preventDefault();
+form.onreset=()=>{demo=false;setTimeout(render,0)};
+el('print').onclick=()=>window.print();
+render();
+</script></main></body></html>
