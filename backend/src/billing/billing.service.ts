@@ -13,7 +13,7 @@ import { hasRole, isAdministrator } from '../common/roles';
 import { PrismaService } from '../prisma/prisma.service';
 import { canActivateService } from '../services/service-activation.policy';
 import { TAX_DOCUMENT_ISSUER, TaxDocumentIssuer } from '../tax-document-issuance/tax-document-issuer.types';
-import { webpayMode } from '../tax-document-issuance/webpay-pilot';
+import { pilotRules, webpayMode } from '../tax-document-issuance/webpay-pilot';
 import { CreatePaymentZoneDto } from './dto/create-payment-zone.dto';
 import { CreateZoneRuleDto } from './dto/create-zone-rule.dto';
 import { RegisterPaymentDto } from './dto/register-payment.dto';
@@ -379,7 +379,8 @@ export class BillingService {
           monto: dto.monto, saldoAnterior: balance.saldo, saldoNuevo: remaining.toNumber(), pagadaCompleta: paidInFull, serviciosReactivados: reactivatedServiceIds,
           ...(dto.codigoTransaccion?.trim() ? { pagoRequestHash: paymentRequestHash(dto, contract.idEmpresa),
             destinoPago: { idCuota: dto.idCuota ?? null, idConvenio: dto.idConvenio ?? null } } : {}),
-          ...(pilot ? { webpayPilot: pilot, fechaInformada: Boolean(dto.fechaPago) } : {}),
+          ...(pilot ? { webpayPilot: pilot, webpayRule: pilotRules()[contract.idEmpresa] ?? null,
+            fechaInformada: Boolean(dto.fechaPago) } : {}),
           ...(withdrawalServiceIds.length ? { serviciosSinReactivarPorRetiro: withdrawalServiceIds } : {}) },
       }, tx);
       if (dto.codigoTransaccion?.trim() && !paymentAudit) throw new ConflictException('No se pudo confirmar la auditoría del pago.');

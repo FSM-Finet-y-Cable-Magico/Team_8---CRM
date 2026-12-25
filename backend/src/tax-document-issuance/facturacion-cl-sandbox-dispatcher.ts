@@ -2,7 +2,7 @@ import { BuiltTaxDocument, matchesIssuedFolio } from './facturacion-cl-document-
 import { FacturacionClReadClient, FacturacionClReadError, FacturacionClReadOptions, FacturacionClRequest } from './facturacion-cl-read-client';
 import { TaxDispatchResult, TaxEmissionDispatchPort, TaxIntentStore, taxIntentFingerprint } from './tax-emission-intent.service';
 
-import { WEBPAY_POLICY, webpayMode } from './webpay-pilot';
+import { canDispatchWebpay, WEBPAY_POLICY } from './webpay-pilot';
 
 export type FacturacionClApprovedTestContract = {
   idEmpresa: number; approved: boolean; environment: 'sandbox'; policyVersion: string;
@@ -50,7 +50,7 @@ export class FacturacionClDispatcher extends FacturacionClReadClient implements 
     const contract = this.contracts.get(input.idEmpresa)!;
     const record = await this.store.find(input.idEmpresa, input.intentId);
     const policyAllowed = record.policyVersion === WEBPAY_POLICY
-      ? contract.environment === 'sandbox' && webpayMode(input.idEmpresa) === 'sandbox' && [39,41].includes(record.tipoDte)
+      ? contract.environment === 'sandbox' && canDispatchWebpay(input.idEmpresa) && [39,41].includes(record.tipoDte)
       : record.policyVersion === contract.policyVersion;
     if (record.idEmpresa !== input.idEmpresa || record.ambiente !== contract.environment || record.estado !== 'EN_PROCESO' || record.intentos < 1 ||
         record.claimId !== input.claimId || !input.claimId || !policyAllowed ||
