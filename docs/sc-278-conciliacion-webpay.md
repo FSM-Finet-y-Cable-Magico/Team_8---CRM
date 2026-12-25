@@ -32,6 +32,12 @@ Para ensayar el último caso con datos ficticios, configurar en todas las répli
 
 La cobertura ya documentada tiene prioridad sobre la nueva emisión. Los abonos, antecedentes inciertos y reversas requieren revisión. Una reversa posterior conserva la referencia al folio. Este piloto no emite notas de crédito ni modifica deudas para resolver una reversa.
 
+### Coordinación pendiente con Portal
+
+Al revisar el servicio de pagos y los clientes G8 de Portal en `main` (3ca3eab9) y `dev` (cf89455d) se identificaron las dos rutas de registro. No se encontró en esos archivos la llamada posterior a `/events`. Antes de probar en conjunto, confirmar en qué revisión de G2 quedó implementada y pedir una prueba con datos ficticios de cada ruta. Sin ese evento el CRM seguirá esperando la confirmación del pago del piloto.
+
+El servidor de Portal debe conservar el ID de pago que devolvió CRM y un identificador estable de evento. Si falla la entrega del evento, reintentar el mismo aviso con idénticos datos. Conciliar el pago registrado antes de repetir cualquier cobro. Una reversa tiene su propio identificador y conserva el ID del pago original. Verificar que el Portal informe un estado pendiente durante la espera y no publique un folio de pruebas como documento válido.
+
 ### Secuencia de verificación
 
 1. En una base de pruebas aplicar como propietario `db/g8/migrations/006_webpay_reconciliation.sql`. Si el backend usa el rol g8_app, aplicar también el archivo `006_webpay_reconciliation.grants.sql`. Solo G8 lee e inserta en el esquema privado. No se requieren cambios en las tablas compartidas ni permisos para G2.
@@ -55,7 +61,7 @@ La cobertura ya documentada tiene prioridad sobre la nueva emisión. Los abonos,
 }
 ```
 
-Respuesta esperada para un cobro mensual completo de tipo boleta con datos válidos y sin respaldo previo.
+Respuesta esperada para un cobro mensual completo de tipo boleta con datos válidos, sin respaldo previo y con la regla de prueba `RECEIPT_ON_FULL_PAYMENT` vigente tanto al registrar como al confirmar.
 
 ```json
 {"success":true,"data":{"id_evento":"qa-confirmacion-9001","id_pago":9001,"duplicado":false,"decision":"RECEIPT_CANDIDATE","ambiente":"simulate"}}

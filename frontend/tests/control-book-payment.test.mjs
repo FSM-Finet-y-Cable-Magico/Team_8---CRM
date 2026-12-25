@@ -65,6 +65,10 @@ test('documento tributario solo consulta pagos completados y muestra pendiente s
 test('SC-278 distingue simulación, folio previo y reversa sin habilitar una descarga de prueba', async t => {
   for (const [webpay, intention, label] of [
     [{ decision: 'WAITING_CONFIRMATION' }, null, 'Confirmación de Webpay pendiente'],
+    [{ decision: 'REVIEW_POLICY' }, null, 'Criterio de emisión pendiente'],
+    [{ decision: 'REVIEW_PERIOD' }, null, 'Revisar facturación del período'],
+    [{ decision: 'REVIEW_VOUCHER' }, null, 'Validar comprobante de Webpay'],
+    [{ decision: 'REVIEW_INSTALLMENTS' }, null, 'Revisar abonos de la cuenta'],
     [{ decision: 'RECEIPT_CANDIDATE' }, null, 'Simulación sin emisión'],
     [{ decision: 'LINK_EXISTING', manual: { tipoDocumento: 'BOLETA', folioONumero: '987' } }, null, 'Folio 987'],
     [{ decision: 'REVIEW_REVERSAL' }, { folio: '123' }, 'Reversa en revisión'],

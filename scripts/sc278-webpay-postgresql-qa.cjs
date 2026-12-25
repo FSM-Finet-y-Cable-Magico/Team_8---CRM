@@ -71,8 +71,8 @@ async function main() {
     return (await db.factura.create({ data: { idContrato, periodoMes: period % 12 + 1, periodoAnio: 2026 + Math.floor(period / 12),
       monto: 19990, tipoDocumento: 'boleta', fechaLimitePago: new Date('2026-12-10'), estado: 'Pendiente' } })).idFactura;
   }
-  async function pay(idFactura, idCuota) {
-    const dto = { idFactura, monto: idCuota ? 9995 : 19990, pasarela: 'webpay', fechaPago: '2026-12-01T15:00:00Z',
+  async function pay(idFactura, idCuota, monto = idCuota ? 9995 : 19990) {
+    const dto = { idFactura, monto, pasarela: 'webpay', fechaPago: '2026-12-01T15:00:00Z',
       codigoAutorizacion: 'QA', codigoTransaccion: 'QA-' + idFactura + '-' + (idCuota || 0) };
     const register = () => idCuota ? billing.registerPayment({ ...dto, idCuota }, user) : billing.registerIntegrationPayment(dto, idEmpresa);
     const { payment } = await register();
@@ -210,6 +210,18 @@ async function main() {
   assert.equal(sends, 2);
   assert.equal(await db.pago.count({where:{idFactura: delayed.id_factura}}), 1);
   console.log('PASS simulated provider timeout, no second emission or payment');
+
+  // A historical transfer plus Webpay complete one invoice. A second receipt must never be inferred.
+  const mixed = await invoice();
+  await db.pago.create({ data: { idFactura:mixed, idCliente, monto:9995, pasarela:'Transferencia',
+    fechaPago:new Date('2026-11-25'), codigoTransaccion:'QA-TRANSFER' } });
+  const remainder = await pay(mixed, undefined, 9995);
+  assert.equal((await send(remainder)).data.decision, 'REVIEW_HISTORY');
+  assert.equal((await send(remainder,peer)).data.duplicado,true);
+  assert.equal(await db.pago.count({where:{idFactura:mixed}}),2);
+  assert.equal(await db.taxPaymentJob.count({where:{idFactura:mixed}}),0);
+  assert.equal(sends,2);
+  console.log('PASS historical transfer and Webpay share a balance, no duplicate receipt');
 
   // Non-Webpay channels and a non-enrolled company continue through the legacy issuer.
   let calls = 0;
