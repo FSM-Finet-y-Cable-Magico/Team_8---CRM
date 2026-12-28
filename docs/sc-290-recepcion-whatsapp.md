@@ -71,6 +71,26 @@ GROUP BY id_empresa, tipo
 ORDER BY id_empresa, tipo;
 ```
 
+## Evidencia de la prueba conjunta
+
+El operador con lectura autorizada puede ejecutar el informe antes y después de cada prueba en la misma base y empresa. Usar una ventana sin otros envíos para atribuir el cambio de contadores al caso ensayado. Ajustar el identificador y la duración al ambiente de prueba.
+
+```bash
+psql -X -v empresa=1 -v minutos=15 -f scripts/sc290-evidencia.sql
+```
+
+La consulta abre una transacción de solo lectura y devuelve una fila por la empresa solicitada. El intervalo admite de 1 a 1440 minutos. Si no hay fila, revisar empresa e intervalo. El informe agrupa las recepciones por hora de ingreso y las salidas por la fecha en que se encolaron, con el último estado disponible. La cantidad de mensajes pendientes incluye toda la cola para revisar antes de levantar la pausa. No necesita conceder SELECT sobre recepciones al usuario de aplicación.
+
+| Paso | Evidencia esperada |
+| --- | --- |
+| Pausa previa | Revisar el total de pendientes antes de retirar la pausa. Evitar liberar avisos históricos. |
+| Recepción y reentrega | Una recepción adicional en la empresa de destino, ninguna en la otra. |
+| Envío previamente autorizado | Una sola salida. Estados enviado, entregado y leído según las confirmaciones recibidas. |
+| Reintento y evento tardío | Cero intentos múltiples. Una entrega tardía no reemplaza el estado leído. |
+| Resultado incierto | Investigar con el operador antes de cualquier nuevo envío. |
+
+`node scripts/sc290-whatsapp-postgresql-qa.cjs` comprueba el informe, la pausa, dos instancias concurrentes, reentregas firmadas y un tiempo de espera agotado con un transporte simulado. La suscripción de Meta y la entrega a un teléfono requieren una prueba aparte. Registrar en Shortcut únicamente empresa, ambiente, intervalo, totales, resultado y responsable autorizado.
+
 ## Probar la salida y volver al estado anterior
 
 Solo con autorización adicional y una cola de pruebas revisada, configurar el token de envío y la plantilla aprobada, retirar de la pausa a la empresa de prueba, habilitar `BILLING_NOTIFICATION_MODE=provider` y aplicar el cambio en todas las réplicas. El backend rechazará la configuración de Meta si falta el token de una empresa con salida habilitada. Enviar una plantilla al destinatario acordado. Verificar el estado de entrega y que repetir la misma solicitud con la misma correlación no genera otro envío. Investigar un resultado incierto antes de reenviar.
