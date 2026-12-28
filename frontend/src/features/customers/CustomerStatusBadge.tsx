@@ -44,8 +44,8 @@ export function CustomerStatusSummary({ customer, compact = false, format = valu
   const values = customerStatusValues(customer);
   if (dimension === 'global') return <StatusBadge value={values[0] ? format(values[0]) : null}/>;
   const label = CUSTOMER_STATUS_DIMENSION_LABELS.empresa;
-  return <span className="customer-status-context" title={label}>
-    <small style={compact ? SCREEN_READER_ONLY : { display: 'block' }}>{label}{compact ? ': ' : ''}</small>
+  return <span className="customer-status-context" title={compact ? label : undefined}>
+    <small style={SCREEN_READER_ONLY}>{label}{compact ? ': ' : ''}</small>
     {values.length ? values.map(value => <StatusBadge key={value} value={format(value)}/>) : <small>Sin servicio en esta empresa</small>}
   </span>;
 }

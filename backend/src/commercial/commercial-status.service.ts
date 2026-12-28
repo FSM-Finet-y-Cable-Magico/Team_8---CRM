@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { parseDateOnly, todayDateOnly } from '../common/date-rules';
 import { CLOSED_INVOICE_STATES } from '../billing/invoice-balance';
 
 export const COMMERCIAL_STATUSES = [
@@ -28,7 +29,7 @@ export type CommercialStatusInput = {
 @Injectable()
 export class CommercialStatusService {
   calculate(input: CommercialStatusInput) {
-    const hoy = this.dateOnly(input.hoy ?? new Date());
+    const hoy = input.hoy ? this.dateOnly(input.hoy) : parseDateOnly(todayDateOnly())!;
     const fechaOriginal = this.dateOnly(input.fechaVencimiento);
     const fechaEfectiva = input.nuevaFechaProrroga && input.nuevaFechaProrroga > input.fechaVencimiento
       ? this.dateOnly(input.nuevaFechaProrroga)

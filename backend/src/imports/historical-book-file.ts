@@ -27,28 +27,38 @@ export type HistoricalBookRow = {
 };
 export type HistoricalBookFile = { version: 'LIBRO_CONTROL_HISTORICO_V2'; sheet: string; rows: HistoricalBookRow[] };
 
+// ExcelJS 4.4 treats ISO cells (t="d") as numbers, e.g. "2026-11-10" becomes
+// serial 2026 in 1905. Preserve the calendar day written in the file, as for
+// native Excel serials. Leave formula cells intact for the formula checks.
+export function normalizeIsoCells(xml: string) {
+  return xml.replace(/(<c\b[^>]*?\s)t=(["'])d\2([^>]*>\s*<v>)([^<]*)<\/v>/g,
+    (_, prefix: string, quote: string, suffix: string, value: string) => {
+      const text = value.trim();
+      const day = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?$/.exec(text)?.[1];
+      return prefix + 't=' + quote + 'str' + quote + suffix + (day ?? text) + '</v>';
+    });
+}
+
 async function loadWorkbook(buffer: Buffer) {
-  // Only cell values are imported. Table references may be absolute in OOXML.
-  const options = { ignoreNodes: ['tableParts', 'dataValidations', 'conditionalFormatting'] };
-  const workbook = new ExcelJS.Workbook();
-  try {
-    await workbook.xlsx.load(buffer as never, options);
-    return workbook;
-  } catch {
-    // ExcelJS 4.4 expects SpreadsheetML in the default namespace. Some exporters
-    // use the equivalent x: namespace. Normalize only this in-memory read copy.
-    const zip = await JSZip.loadAsync(buffer);
-    const namespace = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
-    const root = await zip.file('xl/workbook.xml')?.async('string');
-    if (!root?.includes('<x:workbook') || !root.includes(namespace)) throw new Error('XLSX inválido');
-    for (const entry of zip.file(/^xl\/(workbook|styles|sharedStrings|worksheets\/sheet\d+|tables\/table\d+)\.xml$/)) {
-      const xml = await entry.async('string');
-      if (xml.includes(namespace)) zip.file(entry.name, xml.replace(namespace, namespace.replace('xmlns:x', 'xmlns')).replace(/<(\/?)x:/g, '<$1'));
+  // Normalize only the in-memory read copy. ExcelJS expects the default
+  // SpreadsheetML namespace, while some exporters use the equivalent x: prefix.
+  const zip = await JSZip.loadAsync(buffer);
+  const namespace = 'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  let changed = false;
+  for (const entry of zip.file(/^xl\/(workbook|styles|sharedStrings|worksheets\/sheet\d+|tables\/table\d+)\.xml$/)) {
+    const xml = await entry.async('string');
+    let normalized = xml.includes(namespace)
+      ? xml.replace(namespace, namespace.replace('xmlns:x', 'xmlns')).replace(/<(\/?)x:/g, '<$1') : xml;
+    if (entry.name.startsWith('xl/worksheets/')) normalized = normalizeIsoCells(normalized);
+    if (normalized !== xml) {
+      zip.file(entry.name, normalized);
+      changed = true;
     }
-    const alternate = new ExcelJS.Workbook();
-    await alternate.xlsx.load(await zip.generateAsync({ type: 'nodebuffer' }) as never, options);
-    return alternate;
   }
+  const workbook = new ExcelJS.Workbook();
+  const input = changed ? await zip.generateAsync({ type: 'nodebuffer' }) : buffer;
+  await workbook.xlsx.load(input as never, { ignoreNodes: ['tableParts', 'dataValidations', 'conditionalFormatting'] });
+  return workbook;
 }
 
 export async function readImportMatrix(file: Express.Multer.File, requestedSheet?: string) {

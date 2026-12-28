@@ -1134,8 +1134,9 @@ th {
 .import-panel {
   width: min(520px, 100%);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-self: center;
-  gap: 18px;
+  gap: 14px;
   margin: clamp(44px, 8vh, 90px) auto 0;
 }
 
@@ -1164,7 +1165,37 @@ th {
   box-shadow: 0 10px 24px rgba(36, 124, 104, 0.11);
 }
 
-.import-panel input[type="file"] {
+.import-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.import-file .import-clear {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  color: #485f55;
+  background: #edf3f0;
+  box-shadow: none;
+}
+
+.import-file .import-clear:hover {
+  color: #943528;
+  background: #ffefeb;
+}
+
+.import-file .import-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex: 1;
+  min-width: 0;
   min-height: 58px;
   border: 1px dashed #a9cabe;
   border-radius: 13px;
@@ -1174,10 +1205,29 @@ th {
   cursor: pointer;
 }
 
-.import-panel input[type="file"]::file-selector-button {
+.import-picker input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.import-picker:focus-within { outline: 2px solid #247c68; outline-offset: 2px; }
+.import-picker .import-filename {
+  min-width: 0;
+  flex: 1 1 205px;
+  overflow-wrap: anywhere;
+  font-size: .85rem;
+  font-weight: 500;
+}
+
+.import-picker input + span {
+  display: inline-flex;
+  align-items: center;
   min-height: 40px;
-  margin-right: 12px;
-  border: 0;
+  font-size: .95rem;
   border-radius: 9px;
   padding: 0 15px;
   color: #226d5c;
@@ -1187,7 +1237,7 @@ th {
   transition: background 0.18s ease;
 }
 
-.import-panel input[type="file"]::file-selector-button:hover {
+.import-picker:hover input + span {
   background: #cee8df;
 }
 
@@ -1203,9 +1253,18 @@ th {
   box-shadow: none;
 }
 
-.import-panel > .inline-status {
-  text-align: left;
+.import-feedback {
+  color: #235e4e;
+  font-size: .9rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
+
+.import-feedback.has-errors { color: #983829; }
+.import-feedback p { margin: 0; font-weight: 600; }
+.import-feedback ul { margin: 6px 0 0; padding-left: 18px; color: #485f55; }
+.import-feedback summary { cursor: pointer; margin-top: 6px; }
+.import-feedback details ul { max-height: 160px; overflow: auto; }
 
 .customers-list-panel > .section-heading h2 {
   margin: 0;
@@ -1286,7 +1345,9 @@ th {
 .customer-profile-edit-actions { gap: 8px; }
 .customer-profile-edit-actions button { min-height: 30px; padding: 5px 10px; font-size: .75rem; }
 .customer-profile-edit-actions { justify-content: flex-end; margin-top: 18px; }
-.customer-profile-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.customer-profile-header > .customer-status-context,
+.customer-profile-status { margin-inline-start: auto; text-align: right; }
+.customer-profile-status { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
 .customer-profile-status > span[role="status"] { font-size: .76rem; color: #217f6b; }
 .customer-profile-edit .button-row { grid-column: 1 / -1; }
 
@@ -4193,15 +4254,6 @@ button.profile-menu-item.danger:hover {
   grid-template-columns: minmax(0, 520px);
 }
 
-.import-client-errors {
-  color: #65736c;
-  font-size: .82rem;
-  line-height: 1.6;
-}
-
-.import-client-errors summary { cursor: pointer; }
-.import-client-errors ul { max-height: 200px; overflow: auto; padding-left: 20px; }
-
 .source-badge {
   display: inline-flex;
   align-items: center;
@@ -4237,11 +4289,10 @@ button.profile-menu-item.danger:hover {
 .import-workspace > .import-panel {
   width: 100%;
   margin: 24px 0 0;
-  border: 1px solid #dce7e2;
-  border-radius: 16px;
-  padding: 22px;
-  background: #fff;
-  box-shadow: 0 12px 30px rgba(31, 67, 54, 0.06);
+  padding: 23px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .import-workspace > .inline-status {

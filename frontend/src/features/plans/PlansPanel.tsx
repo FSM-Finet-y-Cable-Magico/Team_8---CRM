@@ -182,24 +182,6 @@ export function PlansPanel({ plans, companies, writeCompanyId, onChanged, scope,
     }
   }
 
-  async function deactivateDeletingPlan() {
-    if (!deletingPlan || busy) return;
-    setBusy(true);
-    setDeleteError('');
-
-    try {
-      await api.patch(`/plans/${deletingPlan.idPlan}/deactivate`);
-      setDeletingPlan(null);
-      setStatus('Plan desactivado. Se conserva su historial.');
-      setPageError('');
-      onChanged();
-    } catch (error) {
-      setDeleteError(apiErrorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <section className="plans-module plans-catalog stack">
       <div className="page-heading plans-catalog-heading">
@@ -258,19 +240,18 @@ export function PlansPanel({ plans, companies, writeCompanyId, onChanged, scope,
           {modalError && <p role="alert" className="alert">{modalError}</p>}
           <div className="plan-modal-actions">
             <button type="button" className="secondary" onClick={closeModal}>Cancelar</button>
-            <button type="submit" disabled={busy}>{busy ? 'Guardando…' : editingPlan ? 'Guardar cambios' : 'Crear plan'}</button>
+            <button type="submit" disabled={busy}>{busy ? 'Guardando…' : editingPlan ? 'Guardar' : 'Crear plan'}</button>
           </div>
         </form>
       </Modal>
 
       <Modal title="Eliminar plan" open={Boolean(deletingPlan)} onClose={() => { if (!busy) { setDeletingPlan(null); setDeleteError(''); } }}>
         <section className="plan-delete-dialog stack">
-          <p>Se eliminará permanentemente el plan <strong>{deletingPlan?.nombreComercial}</strong>. Si ya tiene contratos, cotizaciones o historial, deberás desactivarlo en su lugar.</p>
+          <p>Se eliminará permanentemente el plan <strong>{deletingPlan?.nombreComercial}</strong>. Si tiene contratos, cotizaciones o historial, usa el interruptor de la lista para desactivarlo.</p>
           {deleteError && <p role="alert" className="alert">{deleteError}</p>}
           <div className="plan-modal-actions">
             <button type="button" className="secondary" onClick={() => { setDeletingPlan(null); setDeleteError(''); }}>Cancelar</button>
-            {deletingPlan?.activo !== false && <button type="button" className="secondary" disabled={busy} onClick={() => void deactivateDeletingPlan()}>Desactivar plan</button>}
-            <button type="button" className="plan-delete-confirm" disabled={busy} onClick={() => void deletePlan()}>{busy ? 'Eliminando…' : 'Eliminar plan'}</button>
+            <button type="button" className="plan-delete-confirm" disabled={busy} onClick={() => void deletePlan()}>{busy ? 'Eliminando…' : 'Eliminar'}</button>
           </div>
         </section>
       </Modal>

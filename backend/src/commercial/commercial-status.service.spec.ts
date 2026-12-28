@@ -4,6 +4,17 @@ describe('CommercialStatusService', () => {
   const service = new CommercialStatusService();
   const today = new Date('2026-09-25T00:00:00.000Z');
 
+  it('espera al cambio de día en Santiago antes de contar mora', () => {
+    jest.useFakeTimers();
+    try {
+      const input = { monto: 10000, totalPagado: 0, fechaVencimiento: new Date('2026-12-28') };
+      jest.setSystemTime(new Date('2026-12-29T02:59:00Z'));
+      expect(service.calculate(input).diasAtraso).toBe(0);
+      jest.setSystemTime(new Date('2026-12-29T03:00:00Z'));
+      expect(service.calculate(input).diasAtraso).toBe(1);
+    } finally { jest.useRealTimers(); }
+  });
+
   it.each(['Pagada', 'Anulada'])('%s no infla cartera con saldo historico', estadoDocumento => {
     const result = service.calculate({ estadoDocumento, monto: 7000, totalPagado: 3500,
       fechaVencimiento: new Date('2026-01-01'), hoy: today, retiroPendiente: true });

@@ -32,23 +32,32 @@ async function harness(t, post = async path => ({ data: path.endsWith('/preview'
   };
 }
 
-test('revisa sin escribir y exige una segunda acción para importar las filas elegibles', async t => {
+test('mantiene el título y el ícono de carga sin enlaces de descarga', async t => {
+  const h = await harness(t);
+  const heading = h.tree.root.findByProps({ className: 'import-panel-heading' });
+  assert.equal(text(heading.findByType('h2')), 'Cargar datos');
+  assert.equal(heading.findAllByType('svg').length, 1);
+  assert.equal(h.tree.root.findAllByType('a').length, 0);
+  assert.equal(text(h.button()), 'Cargar');
+});
+
+test('revisa al seleccionar y guarda las filas elegibles con un solo clic en Cargar', async t => {
   const h = await harness(t);
   assert.equal(h.button().props.disabled, true);
-  await h.selectFile(upload('clientes.csv')); await h.submit();
+  await h.selectFile(upload('clientes.csv'));
   assert.equal(h.calls.length, 1);
   assert.equal(h.calls[0][0], '/imports/control-book/preview');
   assert.deepEqual(h.calls[0][2].params, { idEmpresa: 1, review: 'clients' });
   assert.equal(h.refreshed(), 0);
-  assert.match(h.text(), /10 filas: .*8 listas/);
+  assert.match(h.text(), /8 de 10 filas para importar, 2 con errores/);
   assert.match(h.text(), /RUT inválido/);
-  assert.equal(text(h.button()), 'Importar 8 filas revisadas');
+  assert.equal(text(h.button()), 'Cargar');
   await h.submit();
   assert.equal(h.calls[1][0], '/imports/clients');
   assert.equal(h.calls[1][1].get('file').name, 'clientes.csv');
   assert.deepEqual(h.calls[1][2].params, { idEmpresa: 1 });
-  assert.match(text(h.tree.root.findByProps({ role: 'status' })), /8 registros incorporados, 2 filas rechazadas/);
-  assert.match(h.text(), /7 clientes nuevos y 1 historiales agregados/);
+  assert.match(text(h.tree.root.findByProps({ role: 'status' })), /8 filas incorporadas. 2 filas con errores/);
+  assert.equal(text(h.button()), 'Cargar');
   assert.equal(h.refreshed(), 1);
   assert.equal(h.button().props.disabled, true);
 });
@@ -63,7 +72,7 @@ test('una revisión sin filas elegibles impide la importación', async t => {
 
 test('un lote fallido no se presenta como importado ni refresca los datos', async t => {
   const h = await harness(t, async path => ({ data: path.endsWith('/preview') ? preview : { ...imported, status: 'fallida', importedRows: 0, rejectedRows: 5 } }));
-  await h.selectFile(upload('datos.xlsx')); await h.submit(); await h.submit();
+  await h.selectFile(upload('datos.xlsx')); await h.submit();
   assert.match(h.text(), /Importación no realizada/);
   assert.doesNotMatch(h.text(), /Importación completada/);
   assert.equal(h.refreshed(), 0);
@@ -76,8 +85,9 @@ test('errores conservan el archivo para reintentar y los formatos inválidos no 
   assert.equal(h.calls.length, 0);
   await h.selectFile(upload('clientes.csv')); await h.submit();
   assert.match(h.text(), /No se pudo revisar/);
-  assert.equal(h.button().props.disabled, false);
-  fail = false; await h.submit();
+  assert.equal(h.button().props.disabled, true);
+  fail = false;
+  await act(async () => h.tree.root.findByProps({ type: 'button', className: 'secondary' }).props.onClick());
   assert.equal(h.calls.length, 2);
   assert.doesNotMatch(h.text(), /Importación completada/);
   await h.submit();
@@ -88,26 +98,27 @@ for (const phase of ['revisión', 'importación']) test(`${phase} en curso bloqu
   let finish;
   let hold = false;
   const h = await harness(t, path => hold ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({ data: path.endsWith('/preview') ? preview : imported }));
-  await h.selectFile(upload('clientes.csv'));
-  if (phase === 'importación') await h.submit();
+  if (phase === 'importación') await h.selectFile(upload('clientes.csv'));
   hold = true;
-  let active; await act(async () => { active = h.tree.root.findByType('form').props.onSubmit({ preventDefault() {} }); });
-  assert.equal(text(h.button()), phase === 'revisión' ? 'Revisando…' : 'Importando…');
+  if (phase === 'revisión') await h.selectFile(upload('clientes.csv'));
+  else await act(async () => { void h.tree.root.findByType('form').props.onSubmit({ preventDefault() {} }); });
+  assert.equal(text(h.button()), 'Cargar');
+  assert.equal(h.button().props.disabled, true);
+  assert.match(h.text(), phase === 'revisión' ? /Revisando archivo/ : /Importando/);
   const count = h.calls.length;
   await h.submit(); assert.equal(h.calls.length, count);
   await h.company(); assert.equal(h.calls.at(-1)[2].signal.aborted, true);
-  await act(async () => { finish({ data: phase === 'revisión' ? preview : imported }); await active; });
-  assert.doesNotMatch(h.text(), /Importación completada|8 listas/);
+  await act(async () => { finish({ data: phase === 'revisión' ? preview : imported }); });
+  assert.doesNotMatch(h.text(), /Importación completada|8 de 10/);
   assert.equal(h.refreshed(), 0);
   assert.equal(h.button().props.disabled, true);
 });
 
 test('cambiar de archivo invalida la revisión anterior', async t => {
   const h = await harness(t);
-  await h.selectFile(upload('uno.csv')); await h.submit();
+  await h.selectFile(upload('uno.csv'));
   await h.selectFile(upload('dos.xlsx'));
-  assert.equal(text(h.button()), 'Revisar archivo');
-  await h.submit();
+  assert.equal(text(h.button()), 'Cargar');
   assert.equal(h.calls[1][0], '/imports/control-book/preview');
   assert.equal(h.calls[1][1].get('file').name, 'dos.xlsx');
   assert.equal(h.refreshed(), 0);
@@ -117,10 +128,58 @@ test('la cartera vigente envía la revisión confirmada y distingue servicios de
   const h = await harness(t, async path => ({ data: path.endsWith('/preview')
     ? { ...preview, formatVersion: 'CARTERA_VIGENTE_V3', reviewId: 'revision-qa' }
     : { ...imported, importedServices: 8, addedHistory: 2 } }));
-  assert.match(h.tree.root.findByType('a').props.href, /Clientes_vigentes.*\.xlsx$/);
+  assert.equal(h.tree.root.findAllByType('a').length, 0);
   await h.selectFile(upload('cartera.xlsx'));
   await h.submit();
-  await h.submit();
   assert.deepEqual(h.calls[1][2].params, { idEmpresa: 1, reviewId: 'revision-qa' });
-  assert.match(h.text(), /8 servicios incorporados y 2 antecedentes agregados/);
+  assert.match(h.text(), /8 filas incorporadas\. 2 filas con errores\. 2 antecedentes agregados/);
+});
+
+test('agrupa rechazos por plan y permite quitar y volver a cargar el mismo Excel', async t => {
+  const issues = ['El plan «Fibra 600 Hogar» no figura en el catálogo de FiNet Limitada'];
+  const rows = Array.from({ length: 120 }, (_, i) => ({ rowNumber: i + 2, issues, warnings: [] }));
+  const h = await harness(t, async () => ({ data: { ...preview, totalRows: 120, readyRows: 0, rejectedRows: 120, rows } }));
+  const file = upload('cartera.xlsx');
+  await h.selectFile(file);
+  await h.submit();
+  assert.equal(h.tree.root.findAllByType('li').length, 1);
+  assert.match(h.text(), /no figura.*120 filas/);
+  assert.doesNotMatch(h.text(), /Descargar|Importar 0|Ver observaciones|Sin crear tickets/);
+  assert.equal(h.button().props.disabled, true);
+  await act(async () => h.tree.root.findByProps({ 'aria-label': 'Quitar archivo' }).props.onClick());
+  assert.equal(h.tree.root.findAllByProps({ role: 'status' }).length, 0);
+  assert.equal(h.button().props.disabled, true);
+  await h.selectFile(file);
+  await h.submit();
+  assert.deepEqual(h.calls.map(call => call[0]), Array(2).fill('/imports/control-book/preview'));
+});
+
+test('un archivo ya importado no se ofrece para volver a guardar', async t => {
+  const h = await harness(t, async () => ({ data: { ...preview, readyRows: 0, rejectedRows: 0, skippedRows: 10, rows: [] } }));
+  await h.selectFile(upload('repetido.xlsx')); await h.submit();
+  assert.match(h.text(), /ya se importó/);
+  assert.equal(h.button().props.disabled, true);
+});
+
+test('la X cancela una revisión pendiente y una respuesta tardía no habilita Cargar', async t => {
+  let finish;
+  const h = await harness(t, () => new Promise(resolve => { finish = resolve; }));
+  const name = 'Clientes_vigentes_FiNet_INFO_DEVELOP.xlsx';
+  await h.selectFile(upload(name));
+  assert.ok(h.text().includes(name));
+  await act(async () => h.tree.root.findByProps({ 'aria-label': 'Quitar archivo' }).props.onClick());
+  assert.equal(h.calls[0][2].signal.aborted, true);
+  await act(async () => finish({ data: preview }));
+  assert.equal(h.button().props.disabled, true);
+  assert.doesNotMatch(h.text(), /DEVELOP|8 de 10/);
+});
+
+test('no importa automáticamente aunque el Excel completo esté listo', async t => {
+  const h = await harness(t, async () => ({ data: { ...preview, readyRows: 120, totalRows: 120, rejectedRows: 0, rows: [] } }));
+  await h.selectFile(upload('Clientes_vigentes_FiNet_INFO_PRUEBA.xlsx'));
+  assert.match(h.text(), /120 filas listas para importar/);
+  assert.equal(text(h.button()), 'Cargar');
+  assert.equal(h.button().props.disabled, false);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0][0], '/imports/control-book/preview');
 });

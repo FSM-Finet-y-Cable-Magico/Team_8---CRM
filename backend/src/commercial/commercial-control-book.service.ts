@@ -1,3 +1,4 @@
+import { annualWindow, ANNUAL_LIMIT } from './annual-allowance';
 import { PaymentDayAdjustment } from './payment-day-adjustment';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -370,16 +371,11 @@ export class CommercialControlBookService {
     return result;
   }
 
-  private allowanceYear() {
-    const year = Number(todayDateOnly().slice(0, 4));
-    return { year, start: new Date(`${year}-01-01T00:00:00-03:00`), end: new Date(`${year + 1}-01-01T00:00:00-03:00`) };
-  }
-
   private async allowanceCounts(idCliente: number, tx: Prisma.TransactionClient = this.prisma) {
-    const { year, start, end } = this.allowanceYear();
+    const { year, start, end } = annualWindow();
     const where = { idCliente, fechaRegistro: { gte: start, lt: end } };
     const [agreements, extensions] = await Promise.all([tx.convenioPago.count({ where }), tx.prorrogaPago.count({ where })]);
-    return { year, limit: 3, agreements: { used: agreements, remaining: Math.max(0, 3 - agreements) }, extensions: { used: extensions, remaining: Math.max(0, 3 - extensions) } };
+    return { year, limit: ANNUAL_LIMIT, agreements: { used: agreements, remaining: Math.max(0, ANNUAL_LIMIT - agreements) }, extensions: { used: extensions, remaining: Math.max(0, ANNUAL_LIMIT - extensions) } };
   }
 
   private withAnnualAllowance<T>(idCliente: number, kind: 'agreement' | 'extension', operation: (tx: Prisma.TransactionClient) => Promise<T>) {
@@ -388,7 +384,7 @@ export class CommercialControlBookService {
       await tx.$queryRaw`SELECT id_cliente FROM cliente WHERE id_cliente = ${idCliente} FOR UPDATE`;
       const usage = await this.allowanceCounts(idCliente, tx);
       const remaining = kind === 'agreement' ? usage.agreements.remaining : usage.extensions.remaining;
-      if (!remaining) throw new BadRequestException(`El cliente ya utilizó sus 3 ${kind === 'agreement' ? 'convenios' : 'prórrogas'} de ${usage.year}.`);
+      if (!remaining) throw new BadRequestException(`El cliente ya utilizó sus ${ANNUAL_LIMIT} ${kind === 'agreement' ? 'convenios' : 'prórrogas'} de ${usage.year}.`);
       return operation(tx);
     });
   }
@@ -488,6 +484,7 @@ export class CommercialControlBookService {
     type Contract = Customer['contratos'][number];
     type Service = Customer['servicios'][number];
     type Invoice = Contract['facturas'][number];
+    const hoy = this.dateOnly(todayDateOnly(), 'hoy');
     const project = (customer: Customer, contract: Contract | null, services: Service[], invoice: Invoice | null) => {
       const service = services.length === 1 ? services[0] : null;
       const events = customer.eventosGestionComercial.filter((event) =>
@@ -498,7 +495,7 @@ export class CommercialControlBookService {
       const lastNotice = events.find((event) => event.tipo === 'ULTIMO_AVISO_CORTE');
       const withdrawal = events.find((event) => event.tipo === 'AVISO_PREVIO_RETIRO');
       const extension = invoice?.prorrogasPago[0] ?? null;
-      const status = invoice ? this.statusService.calculate({ estadoDocumento: invoice.estado, monto: invoice.monto === null ? null : Number(invoice.monto), totalPagado: invoice.pagos.reduce((sum, payment) => sum + Number(payment.monto), 0), fechaVencimiento: invoice.fechaLimitePago, nuevaFechaProrroga: extension?.nuevaFecha, convenioActivo: invoice.conveniosPago.length > 0, ultimoAviso: Boolean(lastNotice), retiroPendiente: Boolean(withdrawal), umbralUltimoAvisoDias: this.cutDays() }) : {
+      const status = invoice ? this.statusService.calculate({ hoy, estadoDocumento: invoice.estado, monto: invoice.monto === null ? null : Number(invoice.monto), totalPagado: invoice.pagos.reduce((sum, payment) => sum + Number(payment.monto), 0), fechaVencimiento: invoice.fechaLimitePago, nuevaFechaProrroga: extension?.nuevaFecha, convenioActivo: invoice.conveniosPago.length > 0, ultimoAviso: Boolean(lastNotice), retiroPendiente: Boolean(withdrawal), umbralUltimoAvisoDias: this.cutDays() }) : {
         montoDocumento: null, totalPagado: null, saldoPendiente: null, saldoFavor: null, fechaVencimientoEfectiva: null,
         diasAtraso: null, estadoComercial: 'SIN_FACTURAS', accionSugerida: 'Registrar contacto con el cliente',
       };

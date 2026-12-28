@@ -39,6 +39,8 @@ test('vista por empresa muestra solo estados reales del servicio de esa empresa,
   assert.deepEqual(customerStatusValues(customer), ['Activo', 'Suspendido']);
   const html = summary(customer);
   assert.match(html, /Estado del servicio en esta empresa/);
+  assert.match(html, /clip-path:inset\(50%\)/);
+  assert.doesNotMatch(html, /title="Estado del servicio en esta empresa"/);
   assert.match(html, />Activo</);
   assert.match(html, />Suspendido</);
   assert.doesNotMatch(html, FALSE_MARKERS);

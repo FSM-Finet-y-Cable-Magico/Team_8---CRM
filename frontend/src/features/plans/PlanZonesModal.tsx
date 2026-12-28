@@ -64,7 +64,7 @@ export function PlanZonesModal({ plan, onClose, onSaved }: { plan: Plan; onClose
       </>}
       {error && <p role="alert" className="alert">{error}</p>}
       {!loading && !loaded && <button type="button" className="secondary" onClick={() => setRevision(value => value + 1)}>Volver a cargar zonas</button>}
-      <div className="plan-modal-actions"><button type="button" className="secondary" disabled={saving} onClick={onClose}>Cancelar</button><button type="submit" disabled={!loaded || loading || saving}>{saving ? 'Guardando…' : 'Guardar asignación'}</button></div>
+      <div className="plan-modal-actions"><button type="button" className="secondary" disabled={saving} onClick={onClose}>Cancelar</button><button type="submit" disabled={!loaded || loading || saving}>{saving ? 'Guardando…' : 'Guardar'}</button></div>
     </form>
   </Modal>;
 }

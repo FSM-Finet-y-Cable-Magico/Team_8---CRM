@@ -401,6 +401,7 @@
 .control-record-modal > .control-book-modal-header dd { font-weight: 550; }
 .control-customer-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: .79rem; color: var(--cb-muted); }
 .control-customer-meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.control-customer-meta > :last-child:not(:first-child) { margin-inline-start: auto; justify-content: flex-end; flex-wrap: wrap; }
 .control-customer-meta svg { color: var(--cb-primary); flex-shrink: 0; }
 .control-customer-layout { display: flex; flex-direction: column; gap: 28px; min-height: 100%; }
 .control-customer-content { min-width: 0; }

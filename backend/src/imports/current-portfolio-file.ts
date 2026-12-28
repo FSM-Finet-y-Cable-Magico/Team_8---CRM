@@ -5,11 +5,13 @@ import { parseDateOnly, todayDateOnly } from '../common/date-rules';
 import { validateRut } from '../rut/rut.util';
 import { historicalText, readImportMatrix } from './historical-book-file';
 import { chileRegions } from './portfolio-territories';
+import { CONTACT_ORIGINS } from '../common/contact-origin';
+import { FINANCE_HEADERS, attachFinance, type PortfolioDocument } from './portfolio-finance-file';
 
 export const HEADERS = [
   'Empresa', 'RUT', 'Titular', 'Dirección de instalación', 'Región', 'Comuna',
   'Plan', 'Precio mensual CLP', 'Fecha de inicio', 'Día de vencimiento', 'Estado del servicio',
-  'Teléfono', 'Correo', 'Contrato de origen', 'Motivo de suspensión', 'Observaciones',
+  'Teléfono', 'Correo', 'Contrato de origen', 'Motivo de suspensión', 'Observaciones', 'Origen de contacto',
 ];
 export const HISTORY_HEADERS = ['RUT', 'Dirección de instalación', 'Región', 'Comuna', 'Plan', 'Fecha', 'Tipo', 'Referencia', 'Monto CLP', 'Detalle'];
 const TYPES = ['Documento', 'Pago', 'Abono', 'Saldo', 'Convenio', 'Contacto', 'Equipo ONU', 'Reparación', 'Otro'];
@@ -54,7 +56,10 @@ function readRows(sheet: ExcelJS.Worksheet, headers: string[]) {
 
 function parseService({ rowNumber, values, errors }: ReturnType<typeof readRows>[number], today: string) {
   const [company, rawRut, name, address, rawRegion, rawCommune, plan, amount, rawStart, day, status,
-    phone, email, contract, reason, notes] = values;
+    phone, email, contract, reason, notes, rawOrigin] = values;
+  const origin = CONTACT_ORIGINS.find(o => historicalText(o) === historicalText(rawOrigin || 'Ninguno'));
+  if (!origin) errors.push('Elige un origen de contacto de la lista o Ninguno');
+  const documents: PortfolioDocument[] = [];
   const start = dateOnly(rawStart);
   const rut = validateRut(rawRut);
   const location = territory(rawRegion, rawCommune);
@@ -78,7 +83,7 @@ function parseService({ rowNumber, values, errors }: ReturnType<typeof readRows>
   if (status === 'Suspendido' && !reason) warnings.push('Falta confirmar el motivo de suspensión');
   const history: string[] = [];
   return { rowNumber, key, rut: rut.valid ? rut.normalized! : '', name, company, address, region, commune, plan,
-    price: Number(amount), start, day: Number(day), status, phone, email, contract, reason, notes, errors, warnings, history,
+    price: Number(amount), start, day: Number(day), status, phone, email, contract, reason, notes, errors, warnings, history, documents, origin: origin ?? 'Ninguno',
     fingerprint: hash([key, rut.normalized, name, address, region, commune, plan, amount, start, Number(day), status, phone, email, contract, reason, notes]) };
 }
 export type PortfolioRow = ReturnType<typeof parseService>;
@@ -90,15 +95,20 @@ export function parsePortfolio(source: Awaited<ReturnType<typeof readImportMatri
   const sheet = source.workbook?.getWorksheet('Vigentes');
   if (!sheet) throw new BadRequestException('Usa el archivo XLSX con la hoja Vigentes');
   const other = source.workbook?.worksheets.find(s =>
-    !['Vigentes', 'Historial', 'Guía'].includes(s.name) && s.actualRowCount > 0);
-  if (other) throw new BadRequestException('Hay una hoja con datos fuera de la plantilla. Conserva los nombres Vigentes, Historial y Guía');
+    !['Vigentes', 'Historial', 'Guía', ...Object.keys(FINANCE_HEADERS)].includes(s.name) && s.actualRowCount > 0);
+  if (other) throw new BadRequestException('Hay una hoja con datos fuera de la plantilla. Revisa los nombres de las hojas, incluida Historial');
   const today = todayDateOnly();
-  const rows = readRows(sheet, HEADERS).map(entry => parseService(entry, today));
+  // The previous A:P template has no contact origin.
+  const headers = sheet.getCell('Q1').value == null ? HEADERS.slice(0, -1) : HEADERS;
+  const origins = new Map<string, Set<string>>();
+  const rows = readRows(sheet, headers).map(entry => parseService(entry, today));
   if (!rows.length) throw new BadRequestException('Completa la hoja Vigentes desde la fila 2');
   const services = new Map<string, PortfolioRow>();
   const holders = new Map<string, Set<string>>();
   const references = new Map<string, PortfolioRow>();
   for (const row of rows) {
+    if (!origins.has(row.rut)) origins.set(row.rut, new Set());
+    if (row.origin !== 'Ninguno') origins.get(row.rut)!.add(row.origin);
     const duplicate = services.get(row.key);
     if (duplicate) {
       const issue = 'Se repiten RUT, domicilio, región, comuna y plan en Vigentes; revisa el servicio';
@@ -118,9 +128,11 @@ export function parsePortfolio(source: Awaited<ReturnType<typeof readImportMatri
       }
       references.set(ref, row);
     }
-
   }
   for (const row of rows) {
+    const channels = origins.get(row.rut)!;
+    if (channels.size > 1) row.errors.push('El mismo RUT tiene distintos orígenes de contacto');
+    if (channels.size === 1) row.origin = [...channels][0];
     if (row.rut && holders.get(row.rut)!.size > 1) {
       row.errors.push('El mismo RUT tiene distintos titulares');
     }
@@ -147,5 +159,9 @@ export function parsePortfolio(source: Awaited<ReturnType<typeof readImportMatri
     if (!seen.has(key)) service.history.push(text);
     seen.add(key);
   }
+  attachFinance(references, today, name => {
+    const tab = source.workbook?.getWorksheet(name);
+    return tab ? readRows(tab, FINANCE_HEADERS[name]) : [];
+  });
   return rows;
 }

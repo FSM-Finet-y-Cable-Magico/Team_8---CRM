@@ -1,3 +1,4 @@
+import { CONTACT_ORIGINS } from '../common/contact-origin';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Cliente, Empresa, Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -485,7 +486,8 @@ export class CustomersService {
       estado: null,
       estadoGlobalDisponible: false as const,
       ...(companyStates ? { estadosServicioEmpresa: companyStates } : {}),
-      origenContacto: null,
+      origenContacto: customer.idEmpresa === idEmpresa && customer.importadoMasivo && CONTACT_ORIGINS.includes(customer.origenContacto ?? '')
+        ? customer.origenContacto : null,
       datosTecnicos: null,
       empresa: customer.empresa?.idEmpresa === idEmpresa ? customer.empresa : null,
       contratos: this.scopedRecords(customer.contratos ?? [], idEmpresa),
