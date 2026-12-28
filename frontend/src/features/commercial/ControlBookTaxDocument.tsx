@@ -31,6 +31,10 @@ function PaymentDocument({ id }: { id: number }) {
       : sandbox ? 'Documento de prueba'
       : doc?.folio ? 'Documento tributario'
       : webpay.decision === 'WAITING_CONFIRMATION' ? 'Confirmación de Webpay pendiente'
+      : webpay.decision === 'REVIEW_POLICY' ? 'Criterio de emisión pendiente'
+      : webpay.decision === 'REVIEW_PERIOD' ? 'Revisar facturación del período'
+      : webpay.decision === 'REVIEW_VOUCHER' ? 'Validar comprobante de Webpay'
+      : webpay.decision === 'REVIEW_INSTALLMENTS' ? 'Revisar abonos de la cuenta'
       : webpay.decision === 'RECEIPT_CANDIDATE' && !document?.job ? 'Simulación sin emisión'
       : document?.job?.estado === 'PENDIENTE' ? 'Documento en proceso' : 'Respaldo en revisión';
     if (review || manual || sandbox || !doc?.folio || doc.artefactoEstado !== 'DISPONIBLE' || !doc.artefactoUrl) {

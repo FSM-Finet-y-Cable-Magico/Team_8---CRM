@@ -2,7 +2,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { matchesIssuedFolio } from './facturacion-cl-document-builder';
 import { NewTaxIntent, TaxIntentCompletion, TaxIntentRecord, TaxIntentStore } from './tax-emission-intent.service';
 
-import { WEBPAY_POLICY, webpayMode } from './webpay-pilot';
+import { canDispatchWebpay, WEBPAY_POLICY } from './webpay-pilot';
 
 /** Durable, company-scoped persistence for the post-commit payment pipeline. */
 export class PrismaTaxIntentStore implements TaxIntentStore {
@@ -56,7 +56,7 @@ export class PrismaTaxIntentStore implements TaxIntentStore {
 
   async beginDispatch(record: TaxIntentRecord, claimId: string) {
     if (record.policyVersion !== WEBPAY_POLICY) return this.markDispatch(this.prisma, record, claimId);
-    if (!record.idPago || record.ambiente !== 'sandbox' || webpayMode(record.idEmpresa) !== 'sandbox') return false;
+    if (!record.idPago || record.ambiente !== 'sandbox' || !canDispatchWebpay(record.idEmpresa)) return false;
     return this.prisma.$transaction(async tx => {
       // The marker is the point of no return. A reversal after this point requires reconciliation.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(81278, ${record.idFactura}::int)`;

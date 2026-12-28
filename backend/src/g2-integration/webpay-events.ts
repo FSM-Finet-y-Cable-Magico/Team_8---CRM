@@ -4,7 +4,7 @@ import { validateRut } from '../rut/rut.util';
 import { IsDateString, IsIn, IsInt, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { createHash } from 'node:crypto';
 import { TaxDocumentIssuer } from '../tax-document-issuance/tax-document-issuer.types';
-import { webpayMode } from '../tax-document-issuance/webpay-pilot';
+import { pilotRules, webpayMode } from '../tax-document-issuance/webpay-pilot';
 import { webpayCoverage } from '../tax-document-issuance/webpay-coverage';
 import { previewWebpayTax } from '../tax-document-issuance/webpay-reconciliation';
 
@@ -96,6 +96,7 @@ export async function receiveWebpayEvent(db: PrismaClient, issuer: TaxDocumentIs
     const sandboxReady = ready.environment === 'sandbox' && ready.canIssue;
     const portalRoute = log?.accion === 'REGISTRAR_PAGO_G2' ||
       typeof target.idCuota === 'number' || typeof target.idConvenio === 'number';
+    const rule = pilotRules()[idEmpresa];
     const decision = reversal || reversed ? 'REVIEW_REVERSAL' : previewWebpayTax({
       source: log?.accion === 'REGISTRAR_PAGO_G2'
         ? { route: 'G2', body: { id_empresa: idEmpresa, id_factura: idFactura, monto: amount, fecha_pago: date,
@@ -111,8 +112,8 @@ export async function receiveWebpayEvent(db: PrismaClient, issuer: TaxDocumentIs
         monto: amount, fechaPago: payment.fechaPago, pasarela: payment.pasarela },
       invoice: { idEmpresa, idCliente, idFactura, total: Number(invoice.monto), tipoDocumento: invoice.tipoDocumento },
       coverage: coverage.state === 'NONE' && invoice._count.pagos !== 1 ? 'UNKNOWN' : coverage.state,
-      // The pilot only models one full sale per invoice. Never a production policy.
-      approvedRule: { idEmpresa, mode: 'RECEIPT_ON_FULL_PAYMENT' },
+      // A change of policy cannot retroactively authorize a previously registered payment.
+      approvedRule: rule && audit.webpayRule === rule ? { idEmpresa, mode: rule } : null,
       fiscalDataReady: Boolean(customer.rut && validateRut(customer.rut).valid && customer.nombreCompleto?.trim()
         && (mode === 'simulate' || sandboxReady)),
     });

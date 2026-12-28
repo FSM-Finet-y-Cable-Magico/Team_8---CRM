@@ -16,7 +16,7 @@ import { PrismaTaxIntentStore } from './prisma-tax-intent.store';
 import { TaxEmissionIntentService, TaxIntentInput } from './tax-emission-intent.service';
 import { PaymentTaxContext, TaxDocumentIssuer, TaxDocumentIssuerReadiness, TaxDocumentIssuerState } from './tax-document-issuer.types';
 
-import { pilotCompanies, WEBPAY_POLICY, webpayMode } from './webpay-pilot';
+import { canDispatchWebpay, pilotCompanies, pilotRules, WEBPAY_POLICY, webpayMode } from './webpay-pilot';
 import { readWebpayLink } from './webpay-coverage';
 
 const MAX_EMAIL_ATTEMPTS = 3;
@@ -50,6 +50,7 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
 
   async onModuleInit() {
     const companies = pilotCompanies();
+    pilotRules(); // Reject invalid policy settings before starting the worker.
     if (Object.keys(companies).length) {
       const [probe] = await this.prisma.$queryRaw<{ready:boolean}[]>`
         SELECT has_table_privilege(current_user, 'g8_webpay.evento', 'SELECT')
@@ -126,7 +127,7 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
     const snapshot = this.config.base.snapshot();
     const company = snapshot.companies.find(c => c.idEmpresa === input.idEmpresa);
     if (!snapshot.enabled || !company?.enabled || company.environment === 'production' && !snapshot.productionEnabled) return;
-    if (input.webpaySandbox && (company.environment !== 'sandbox' || webpayMode(input.idEmpresa) !== 'sandbox'
+    if (input.webpaySandbox && (company.environment !== 'sandbox' || !canDispatchWebpay(input.idEmpresa)
       || input.tipoDocumento?.trim().toUpperCase() !== 'BOLETA')) throw new Error('WEBPAY_SANDBOX_REQUIRED');
     const profile = this.config.profile(input.idEmpresa);
     let document:BuiltTaxDocument | undefined; let code:string | null = null;
@@ -198,7 +199,7 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
     if (!this.config.base.snapshot().enabled || !this.databaseReady) return { state:'DISABLED' };
     const job=await this.prisma.taxPaymentJob.findUnique({ where:{idPago} });
     if (!job) return { state:'NOT_QUEUED' };
-    if (job.policyVersion === WEBPAY_POLICY && (job.ambiente !== 'sandbox' || webpayMode(job.idEmpresa) !== 'sandbox')) {
+    if (job.policyVersion === WEBPAY_POLICY && (job.ambiente !== 'sandbox' || !canDispatchWebpay(job.idEmpresa))) {
       return { state: 'DISABLED' };
     }
     if (job.ambiente !== this.environment(job.idEmpresa)) return {state:'DATOS_REQUERIDOS',code:'ENVIRONMENT_CHANGED'};
@@ -277,7 +278,7 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
       const companyIds=this.config.base.snapshot().companies.filter(c=>c.enabled && (c.environment==='sandbox' || this.config.base.snapshot().productionEnabled)).map(c=>c.idEmpresa);
       const jobs=await this.prisma.taxPaymentJob.findMany({where:{estado:'PENDIENTE',OR:companyIds.map(idEmpresa=>({
         idEmpresa, ambiente:this.environment(idEmpresa),
-        ...(this.environment(idEmpresa) === 'sandbox' && webpayMode(idEmpresa) !== 'sandbox'
+        ...(this.environment(idEmpresa) === 'sandbox' && !canDispatchWebpay(idEmpresa)
           ? {policyVersion:{not:WEBPAY_POLICY}} : {}),
       }))},orderBy:{fechaCreacion:'asc'},take:10});
       for (const job of jobs) { try { await this.processPayment(job.idPago); } catch { /* Persisted work remains; no raw errors/PII logged. */ } }
