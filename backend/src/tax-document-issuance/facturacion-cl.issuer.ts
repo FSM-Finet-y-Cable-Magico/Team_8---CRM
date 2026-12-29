@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma, TaxPaymentJob } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { portalReceipt } from '../billing/portal-receipt';
 import { AuthUser } from '../common/auth.types';
 import { todayDateOnly } from '../common/date-rules';
 import { hasRole, isAdministrator } from '../common/roles';
@@ -315,6 +316,7 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
   private async paymentContext(idPago:number,user:AuthUser,db:Pick<Prisma.TransactionClient,'pago'>=this.prisma) {
     if (!isAdministrator(user.roles) && !hasRole(user.roles,'Comercial') && !hasRole(user.roles,'Soporte')) throw new ForbiddenException('Sin permiso de cobranza');
     const payment=await db.pago.findUnique({where:{idPago},select:{idPago:true,idFactura:true,idCliente:true,pasarela:true,
+      comprobanteEstado:true,comprobantePdfUrl:true,
       factura:{select:{idFactura:true,idContrato:true,monto:true,folioExterno:true,tipoDocumento:true,contrato:{select:{idContrato:true,idCliente:true,idEmpresa:true,
         cliente:{select:{idCliente:true,email:true}}}}}}}});
     const contract=payment?.factura?.contrato;
@@ -327,19 +329,29 @@ export class FacturacionClIssuer implements TaxDocumentIssuer, OnModuleInit, OnM
           user.idEmpresa != null && user.idEmpresa !== contract.idEmpresa)) throw new NotFoundException('Pago no encontrado en este alcance');
     return payment;
   }
+  async receiptPdf(idPago: number, user: AuthUser) {
+    const payment = await this.paymentContext(idPago, user);
+    if (user.idEmpresa != null && payment.factura!.contrato!.idEmpresa !== user.idEmpresa)
+      throw new NotFoundException('Comprobante no disponible');
+    const file = payment.comprobanteEstado === 'GENERADO' && portalReceipt(payment.comprobantePdfUrl);
+    if (!file) throw new NotFoundException('Comprobante no disponible');
+    return file;
+  }
   async paymentState(idPago:number,user:AuthUser) {
     const payment = await this.paymentContext(idPago,user);
+    const receipt = (user.idEmpresa == null || payment.factura!.contrato!.idEmpresa === user.idEmpresa)
+      && payment.comprobanteEstado === 'GENERADO' && !!portalReceipt(payment.comprobantePdfUrl);
     const invoice = payment.factura!, idEmpresa = invoice.contrato!.idEmpresa!, readiness=this.getReadiness(idEmpresa);
     const pilot = webpayMode(idEmpresa) && payment.pasarela?.trim().toLowerCase() === 'webpay';
     const webpay = pilot ? await readWebpayLink(this.prisma, { idEmpresa, idCliente: payment.idCliente!,
       idFactura: invoice.idFactura, idContrato: invoice.idContrato! }, idPago, invoice) : undefined;
-    if (!this.databaseReady) return {readiness,intention:null,job:null,webpay};
+    if (!this.databaseReady) return {readiness,intention:null,job:null,webpay,receipt};
     const job=await this.prisma.taxPaymentJob.findFirst({where:{idPago,idEmpresa},select:{estado:true,ultimoError:true,ambiente:true}});
     const where = webpay?.idIntencion ? {idIntencion:webpay.idIntencion,idEmpresa,ambiente:'production',idFactura:invoice.idFactura}
       : job ? {idEmpresa_ambiente_businessKey:{idEmpresa,ambiente:job.ambiente,businessKey:`PAYMENT:${idPago}`}} : null;
     const intention=where ? await this.prisma.taxEmissionIntent.findUnique({where,
       select:{idIntencion:true,estado:true,tipoDte:true,ambiente:true,folio:true,fingerprint:true,intentos:true,ultimoError:true,artefactoUrl:true,artefactoEstado:true,emailEstado:true,emailIntentos:true,fechaProximoEmail:true,ultimoErrorEmail:true}}) : null;
-    return {readiness,job,intention,webpay};
+    return {readiness,job,intention,webpay,receipt};
   }
   async retryPayment(idPago:number,user:AuthUser) {
     await this.assertPaymentAccess(idPago,user);

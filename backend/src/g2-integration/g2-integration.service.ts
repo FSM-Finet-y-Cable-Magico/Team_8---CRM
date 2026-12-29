@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { portalReceipt } from '../billing/portal-receipt';
 import { BillingReadService } from '../billing/billing-read.service';
 import { BillingService } from '../billing/billing.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -136,7 +137,7 @@ export class G2IntegrationService {
     const state = payment.comprobanteEstado;
     if (!['PENDIENTE', 'GENERADO', 'FALLIDO'].includes(state)) throw new BadRequestException('Estado de comprobante invalido');
     let redirectUrl: string | undefined;
-    if (state === 'GENERADO') {
+    if (state === 'GENERADO' && !portalReceipt(payment.comprobantePdfUrl)) {
       try {
         const url = new URL(payment.comprobantePdfUrl ?? '');
         const host = url.hostname.toLowerCase();

@@ -46,14 +46,15 @@ async function main() {
   const policy = rule => { process.env.G8_WEBPAY_RULES = JSON.stringify({ [idEmpresa]: rule }); };
   policy('RECEIPT_ON_FULL_PAYMENT');
   pilot('simulate');
-  let sends = 0, uncertain = false, pdfReady = false;
+  let sends = 0, uncertain = false, pdfReady = false, fakeFolio = '998';
+  const localFetch = global.fetch;
   global.fetch = async url => {
     if (url.endsWith('/login')) return { ok: true, status: 200, json: async () => ({ token: 'FAKE_LOCAL_TOKEN' }) };
     assert.equal(new URL(url).pathname, '/wsds/procesar');
     sends++;
     if (uncertain) throw new Error('SIMULATED_PROVIDER_TIMEOUT');
     return { ok: true, status: 200, json: async () => ({ WSPLANO: { Resultado: 'True', Detalle: {
-      Documento: { Resultado: 'True', Folio: '998', TipoDte: '39' } } } }) };
+      Documento: { Resultado: 'True', Folio: fakeFolio, TipoDte: '39' } } } }) };
   };
   issuer = new FacturacionClIssuer(db, new FacturacionClPaymentConfig(env, new FacturacionClConfigService(env)), {}, audit);
   issuer.artifacts.getLink = async () => 'https://www.facturacion.cl/plano/descargar.php?FAKE';
@@ -232,6 +233,14 @@ async function main() {
     codigoTransaccion:'other',codigoAutorizacion:'QA' }, idEmpresa);
   assert.equal(calls,4);
   console.log('PASS unrelated payment channel and company keep legacy behavior');
+
+  if (process.env.SC278_PORTAL_DIR) {
+    uncertain = false;
+    fakeFolio = '997';
+    pilot('sandbox');
+    await require('./sc278-portal-qa.cjs')({ db, cluster, billing, audit, issuer, invoice, manual, localFetch,
+      user, idCliente, idEmpresa, idContrato, pilot, providerCalls: () => sends });
+  }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   issuer?.onModuleDestroy();

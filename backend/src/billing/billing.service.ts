@@ -288,7 +288,9 @@ export class BillingService {
           const currentBalance = invoiceBalance(invoice);
           return {
             deferTax: existing.pasarela.trim().toLowerCase() === 'webpay' && Boolean(webpayMode(contract.idEmpresa)),
-            payment: existing,
+            // Portal can attach its PDF after registration. A retry must not echo the file.
+            payment: existing.comprobantePdfUrl?.startsWith('data:')
+              ? { ...existing, comprobantePdfUrl: null } : existing,
             paidInFull: currentBalance.saldo === 0,
             saldoPendiente: currentBalance.saldo,
             reactivatedServiceIds: [],

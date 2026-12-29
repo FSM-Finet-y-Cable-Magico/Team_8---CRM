@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseIntPipe, Post, StreamableFile, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsIn, IsString, Matches, MaxLength } from 'class-validator';
 import { AuthUser } from '../common/auth.types';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -31,6 +31,14 @@ export class TaxDocumentIssuanceController {
   constructor(private readonly issuer: FacturacionClIssuer) {}
   @Get(':id') @Roles(...ACCESS_ROLES.VIEW_BILLING)
   state(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) { return this.issuer.paymentState(id,user); }
+  @Get(':id/receipt') @Roles(...ACCESS_ROLES.VIEW_BILLING)
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async receipt(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return new StreamableFile(await this.issuer.receiptPdf(id, user), {
+      type: 'application/pdf', disposition: `attachment; filename="comprobante-pago-${id}.pdf"`,
+    });
+  }
   @Post(':id/reprepare') @Roles(...ACCESS_ROLES.MANAGE_BILLING)
   reprepare(@Param('id', ParseIntPipe) id: number, @Body() dto: CorrectTaxDataDto, @CurrentUser() user: AuthUser) { return this.issuer.repreparePayment(id,dto.observation,user); }
   @Post(':id/recipient') @Roles(...ACCESS_ROLES.MANAGE_BILLING)

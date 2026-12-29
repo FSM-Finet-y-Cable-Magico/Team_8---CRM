@@ -289,6 +289,18 @@ describe('integración S2S G2', () => {
     await expect(service.paymentReceipt(3, 1)).resolves.toMatchObject({ comprobante_estado: 'GENERADO', redirect_url: 'https://files.example.test/r/3.pdf' });
   });
 
+  it('reconoce el PDF de Portal sin exponer su contenido ni redirigir al navegador', async () => {
+    const { service, prisma } = setup();
+    const comprobantePdfUrl = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n%%EOF').toString('base64');
+    prisma.pago.findUnique.mockResolvedValue({
+      idPago: 3, idCliente: 10, comprobanteEstado: 'GENERADO', comprobantePdfUrl,
+      idFactura: 80, factura: { idFactura: 80, idContrato: 30, contrato: { idContrato: 30, idCliente: 10, idEmpresa: 1, cliente: { idCliente: 10 } } },
+    });
+    await expect(service.paymentReceipt(3, 1)).resolves.toEqual({
+      id_pago: 3, id_cliente: 10, comprobante_estado: 'GENERADO', disponible: true,
+    });
+  });
+
   it('un comprobante pendiente devuelve metadata sin inventar archivo', async () => {
     const { service, prisma } = setup();
     prisma.pago.findUnique.mockResolvedValue({
