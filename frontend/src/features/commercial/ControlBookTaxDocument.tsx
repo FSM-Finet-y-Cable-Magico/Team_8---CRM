@@ -6,10 +6,40 @@ import { type InvoiceFocus, currency, dateLabel } from './control-book-model';
 import { type InstallmentDetail, installmentPaymentIds } from './control-book-installments';
 
 type Document = {
+  receipt?: boolean;
   intention: { estado: string; ambiente?: string; folio: string | null; artefactoEstado: string; artefactoUrl: string | null } | null;
   webpay?: { decision: string; manual?: { tipoDocumento: string; folioONumero: string } };
   job?: { estado: string } | null;
 };
+function PaymentReceipt({ id }: { id: number }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function download() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { data } = await api.get<Blob>(`/tax-documents/payments/${id}/receipt`, { responseType: 'blob' });
+      if (data.type !== 'application/pdf') throw new Error();
+      const link = window.document.createElement('a');
+      link.href = URL.createObjectURL(data);
+      link.download = `comprobante-pago-${id}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="control-tax-document-file">
+    <FileText size={22} aria-hidden="true"/>
+    <div><strong>Comprobante de pago #{id}</strong>{failed && <p role="alert">No se pudo descargar el comprobante.</p>}</div>
+    <button type="button" className="control-outline" disabled={busy} onClick={download}>
+      {busy ? 'Descargando…' : 'Descargar PDF'}
+    </button>
+  </div>;
+}
+
 function PaymentDocument({ id }: { id: number }) {
   const [document, setDocument] = useState<Document | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState('');
@@ -20,6 +50,13 @@ function PaymentDocument({ id }: { id: number }) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id]);
+  return <>
+    {document?.receipt && <PaymentReceipt id={id}/>}
+    <TaxStatus id={id} document={document} loading={loading} error={error}/>
+  </>;
+}
+
+function TaxStatus({ id, document, loading, error }: { id: number; document: Document | null; loading: boolean; error: string }) {
   const doc = document?.intention;
   const webpay = document?.webpay;
   if (webpay) {

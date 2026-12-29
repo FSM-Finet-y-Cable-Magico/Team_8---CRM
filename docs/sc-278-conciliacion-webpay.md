@@ -1,6 +1,6 @@
 # SC-278 · Conciliación de pagos Webpay
 
-[Historia y criterios de aceptación](https://app.shortcut.com/doblepera/story/278). Base de CRM en develop bda9dbce y [Portal en main 3ca3eab9](https://github.com/FSM-Finet-y-Cable-Magico/finet-clientes/tree/3ca3eab972aaaa21c57de9ddb9e901df7ea69f09). Piloto local del CRM, desactivado por defecto. Contrato de eventos propuesto para probar con G2.
+[Historia y criterios de aceptación](https://app.shortcut.com/doblepera/story/278). Prueba local con CRM sobre develop 6a823755 y [Portal 582d6b9](https://github.com/FSM-Finet-y-Cable-Magico/finet-clientes/tree/582d6b99da32dfdb0ab150c49d35200329e24b34). Piloto desactivado por defecto.
 
 ## 1. Responsabilidades
 
@@ -34,13 +34,13 @@ La cobertura ya documentada tiene prioridad sobre la nueva emisión. Los abonos,
 
 ### Coordinación pendiente con Portal
 
-Al revisar el servicio de pagos y los clientes G8 de Portal en `main` (3ca3eab9) y `dev` (cf89455d) se identificaron las dos rutas de registro. No se encontró en esos archivos la llamada posterior a `/events`. Antes de probar en conjunto, confirmar en qué revisión de G2 quedó implementada y pedir una prueba con datos ficticios de cada ruta. Sin ese evento el CRM seguirá esperando la confirmación del pago del piloto.
+El [servicio de Portal](https://github.com/FSM-Finet-y-Cable-Magico/finet-clientes/blob/582d6b99da32dfdb0ab150c49d35200329e24b34/apps/controller/src/pagos/pagos.service.ts#L402) llama a `AvisoPagoService.confirmar` después del registro. La rama de G2 usa `confirmacion-{idPago}` y vuelve a intentar cada diez minutos los avisos pendientes de los últimos 30 días. Confirmar la revisión desplegada antes de probar. Un estado `RECIBIDO` acredita la entrega del aviso. Hay que consultar por separado la decisión tributaria de G8.
 
 El servidor de Portal debe conservar el ID de pago que devolvió CRM y un identificador estable de evento. Si falla la entrega del evento, reintentar el mismo aviso con idénticos datos. Conciliar el pago registrado antes de repetir cualquier cobro. Una reversa tiene su propio identificador y conserva el ID del pago original. Verificar que el Portal informe un estado pendiente durante la espera y no publique un folio de pruebas como documento válido.
 
 ### Secuencia de verificación
 
-1. En una base de pruebas aplicar como propietario `db/g8/migrations/006_webpay_reconciliation.sql`. Si el backend usa el rol g8_app, aplicar también el archivo `006_webpay_reconciliation.grants.sql`. Solo G8 lee e inserta en el esquema privado. No se requieren cambios en las tablas compartidas ni permisos para G2.
+1. En una base de pruebas verificar si está instalada `db/g8/migrations/006_webpay_reconciliation.sql` y aplicarla como propietario solo si falta. Si el backend usa el rol g8_app, verificar también `006_webpay_reconciliation.grants.sql`. Solo G8 lee e inserta en el esquema privado. G2 usa sus permisos sobre las tablas compartidas.
 2. En todas las instancias de G8 del ambiente de prueba configurar `G8_WEBPAY_PILOT={"1":"simulate"}` para la empresa de ejemplo. Mantener deshabilitada la emisión real. Al iniciar se verifican los permisos para los avisos. Sin la variable o con `{}` se conserva la operación anterior. No combinar versiones distintas del backend en el piloto.
 3. Registrar un pago nuevo de Webpay de integración con fecha, orden y autorización. Usar la ruta habitual según corresponda. El CRM guarda la marca del piloto en la auditoría del pago y espera la confirmación. El valor de pasarela debe ser `webpay`, sin distinción de mayúsculas. No se incorporan pagos históricos.
 4. Con el identificador recibido en `data.id_pago` o `payment.idPago`, el servidor de Portal llama a `POST /api/integrations/g2/payments/9001/events` con X-API-KEY y JSON. Ejemplo ficticio de confirmación.
@@ -119,3 +119,13 @@ node --test frontend/tests/control-book-payment.test.mjs
 ```
 
 El script crea y verifica una base temporal en loopback, usa datos sintéticos, bloquea conexiones externas y detiene el clúster al finalizar. Cubre concurrencia, discrepancias, cuotas, anulación del respaldo, reversas, aislamiento, recuperación del PDF y resultado incierto. El transporte de Facturación.cl se simula y no se contacta a Webpay.
+
+## Prueba conjunta local
+
+Con el backend de CRM compilado, apunta `SC278_PORTAL_DIR` a la carpeta `apps/controller` de una copia de confianza de Portal con dependencias, cliente Prisma generado y compilación en `dist/src`. Ejecuta el mismo script. Sin esa variable se ejecutan solo los casos de CRM.
+
+El cliente de G2 registra un pago sintético por HTTP local. Su servicio CU-52 guarda el comprobante en el mismo pago. Se verifica que los bytes coincidan y que el titular y la empresa correspondan. Se simula un 503, se invoca la tarea de reintento de G2 y se procesa la cola de G8. Se espera un solo pago y una emisión simulada. El folio de prueba queda oculto en Portal. Para cuotas y convenio completo, la prueba registra mediante Billing y comprueba el aviso de G2. Falta validar el login comercial, el retorno de Webpay, el correo, los temporizadores reales y Facturación.cl de pruebas.
+
+En Libro de control, abre el documento de la factura o cuota pagada. Cada pago con PDF guardado permite descargar su comprobante. La ruta interna `GET /api/tax-documents/payments/:id/receipt` exige sesión y acceso de cobranza. El CRM acepta el formato de Portal de hasta 500 KiB. La consulta G2 de comprobante conserva las redirecciones HTTPS anteriores y devuelve solo disponibilidad para un PDF guardado en la base. La emisión usa los datos conciliados del pago y de la venta, sin leer el PDF.
+
+Antes de la prueba conjunta hay que verificar la migración y permisos del CRM, la lectura de G2 y la escritura de G2 en las dos columnas del comprobante. Activar primero la simulación por empresa y verificar la ruta antes de pagar. G2 cierra un 404 como fuera del piloto. Las reversas anteriores al piloto requieren revisión manual. No habilitar emisión real ni reapertura automática de deuda.
